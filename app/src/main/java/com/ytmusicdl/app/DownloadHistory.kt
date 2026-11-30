@@ -99,7 +99,8 @@ object DownloadHistory {
     }
 
     private fun readEntries(context: Context): MutableMap<String, String> {
-        val raw = prefs(context).getString(KEY_ENTRIES, null) ?: return mutableMapOf()
+        val raw = prefs(context).getString(KEY_ENTRIES, null)
+            ?: return mutableMapOf()
         return runCatching {
             val json = JSONObject(raw)
             buildMap {
@@ -108,7 +109,10 @@ object DownloadHistory {
                     if (value.isNotBlank()) put(key, value)
                 }
             }.toMutableMap()
-        }.getOrElse { mutableMapOf() }
+        }.getOrElse { e ->
+            android.util.Log.e("DownloadHistory", "parse failed", e)
+            mutableMapOf()
+        }
     }
 
     private fun prefs(context: Context) =
