@@ -13,7 +13,9 @@ data class Track(
 data class PlaylistResult(
     val name: String,
     val owner: String? = null,
-    val tracks: List<Track>
+    val tracks: List<Track>,
+    /** Subfolder name inside the selected destination; null means save directly in it. */
+    val folderName: String? = name
 )
 
 /** Fully resolved track data right before download (metadata + direct audio URL). */

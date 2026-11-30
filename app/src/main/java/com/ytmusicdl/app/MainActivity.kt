@@ -134,7 +134,7 @@ private fun MainScreen(viewModel: MainViewModel) {
     val context = LocalContext.current
 
     var destination by remember {
-        mutableStateOf(DownloadSettings.displayPath(context, state.playlistName))
+        mutableStateOf(DownloadSettings.displayPath(context, state.downloadFolder))
     }
     var customDestination by remember {
         mutableStateOf(DownloadSettings.treeUri(context) != null)
@@ -152,7 +152,7 @@ private fun MainScreen(viewModel: MainViewModel) {
             }
             val name = DownloadSettings.resolveFolderName(context, uri) ?: "Selected folder"
             DownloadSettings.setDestination(context, uri, name)
-            destination = DownloadSettings.displayPath(context, state.playlistName)
+            destination = DownloadSettings.displayPath(context, state.downloadFolder)
             customDestination = true
             viewModel.refreshDownloaded()
             if (state.url.isNotBlank()) {
@@ -162,7 +162,7 @@ private fun MainScreen(viewModel: MainViewModel) {
     }
 
     LaunchedEffect(state.playlistName) {
-        destination = DownloadSettings.displayPath(context, state.playlistName)
+        destination = DownloadSettings.displayPath(context, state.downloadFolder)
     }
 
     // After a run finishes, re-check the folder so finished tracks become "downloaded".
@@ -262,8 +262,8 @@ private fun MainScreen(viewModel: MainViewModel) {
                 OutlinedTextField(
                     value = state.url,
                     onValueChange = viewModel::onUrlChange,
-                    label = { Text("YouTube Music playlist link") },
-                    placeholder = { Text("https://music.youtube.com/playlist?list=…") },
+                    label = { Text("YouTube playlist or video link") },
+                    placeholder = { Text("Playlist or video URL (audio only)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     trailingIcon = {
@@ -284,7 +284,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                 ) {
                     Icon(Icons.Default.Search, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (state.loading) "Loading…" else "Fetch playlist")
+                    Text(if (state.loading) "Loading…" else "Fetch link")
                 }
 
                 if (state.loading) {
@@ -309,7 +309,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                     onPick = { folderLauncher.launch(null) },
                     onReset = {
                         DownloadSettings.setDestination(context, null, null)
-                        destination = DownloadSettings.displayPath(context, state.playlistName)
+                        destination = DownloadSettings.displayPath(context, state.downloadFolder)
                         customDestination = false
                         viewModel.refreshDownloaded()
                         if (state.url.isNotBlank()) {
@@ -451,8 +451,9 @@ private fun LibraryPage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val folder = if (MusicExtractor.isPlaylistUrl(sp.url)) sp.name else null
                         Text(
-                            text = "Save to: ${DownloadSettings.displayPath(context, sp.name, sp.treeUri?.let { android.net.Uri.parse(it) }, sp.treeName)}",
+                            text = "Save to: ${DownloadSettings.displayPath(context, folder, sp.treeUri?.let { android.net.Uri.parse(it) }, sp.treeName)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

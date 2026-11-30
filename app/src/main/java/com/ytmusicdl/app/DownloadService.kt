@@ -14,7 +14,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
-import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -137,7 +136,6 @@ class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var worker: Job? = null
-    private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotificationAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -168,7 +166,6 @@ class DownloadService : Service() {
         }
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME)
 
-        acquireWakeLock()
         startForeground(
             NOTIFICATION_ID,
             notification(
@@ -289,7 +286,6 @@ class DownloadService : Service() {
             force = true
         )
 
-        releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -438,12 +434,16 @@ class DownloadService : Service() {
         temp: File,
         fileName: String,
         mimeType: String,
-        folderName: String
+        folderName: String?
     ): Boolean = runCatching {
         val root = DocumentFile.fromTreeUri(this, tree) ?: return@runCatching false
-        val folder = root.findFile(folderName)?.takeIf { it.isDirectory }
-            ?: root.createDirectory(folderName)
-            ?: return@runCatching false
+        val folder = if (folderName == null) {
+            root
+        } else {
+            root.findFile(folderName)?.takeIf { it.isDirectory }
+                ?: root.createDirectory(folderName)
+                ?: return@runCatching false
+        }
 
         folder.findFile(fileName)?.delete()
         val document = folder.createFile(mimeType, fileName) ?: return@runCatching false
@@ -453,12 +453,17 @@ class DownloadService : Service() {
 
         // Let MediaStore know about the file so music players and cover views pick it up.
         DownloadSettings.treeFilePath(this, tree)?.let { rootPath ->
-            val written = File(File(rootPath, folderName), document.name ?: fileName)
+            val written = if (folderName == null) {
+                File(rootPath, document.name ?: fileName)
+            } else {
+                File(File(rootPath, folderName), document.name ?: fileName)
+            }
             MediaScannerConnection.scanFile(this, arrayOf(written.absolutePath), arrayOf(mimeType), null)
         }
         true
     }.getOrElse { t ->
-        Log.w(TAG, "Could not write to the selected folder, using Music/$folderName", t)
+        val dest = folderName ?: "selected folder"
+        Log.w(TAG, "Could not write to the selected folder, using Music/$dest", t)
         false
     }
 
@@ -466,13 +471,14 @@ class DownloadService : Service() {
         temp: File,
         fileName: String,
         mimeType: String,
-        folderName: String
+        folderName: String?
     ) {
+        val relativePath = if (folderName == null) "Music/" else "Music/$folderName/"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/$folderName")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath.removeSuffix("/"))
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
             val resolver = contentResolver
@@ -481,7 +487,7 @@ class DownloadService : Service() {
                 resolver.delete(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.DISPLAY_NAME} = ?",
-                    arrayOf("Music/$folderName/", fileName)
+                    arrayOf(relativePath, fileName)
                 )
             }
             val uri: Uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
@@ -499,7 +505,8 @@ class DownloadService : Service() {
         } else {
             @Suppress("DEPRECATION")
             val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-            val targetDir = File(musicDir, folderName).apply { if (!exists()) mkdirs() }
+            val targetDir = if (folderName == null) musicDir else File(musicDir, folderName)
+            targetDir.apply { if (!exists()) mkdirs() }
             val target = File(targetDir, fileName)
             temp.copyTo(target, overwrite = true)
             MediaScannerConnection.scanFile(
@@ -516,26 +523,6 @@ class DownloadService : Service() {
         _state.update { state ->
             state.copy(items = state.items + (videoId to progress))
         }
-    }
-
-    private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
-        try {
-            val power = getSystemService(PowerManager::class.java)
-            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YtMusicDL:downloads").apply {
-                setReferenceCounted(false)
-                acquire(60 * 60 * 1000L)
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not acquire wake lock", t)
-        }
-    }
-
-    private fun releaseWakeLock() {
-        runCatching {
-            wakeLock?.let { if (it.isHeld) it.release() }
-        }
-        wakeLock = null
     }
 
     private fun publishNotification(
@@ -576,7 +563,6 @@ class DownloadService : Service() {
     override fun onDestroy() {
         worker?.cancel()
         scope.cancel()
-        releaseWakeLock()
         _state.update { it.copy(running = false, current = null) }
         super.onDestroy()
     }

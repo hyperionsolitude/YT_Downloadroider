@@ -15,9 +15,9 @@ data class SavedPlaylist(
     val treeName: String?,
     val savedAt: Long = System.currentTimeMillis()
 ) {
-    /** Display label requested by the user: "username(owner)/playlist_name". */
+    /** Display label: "owner/name", or just name when they are the same. */
     val label: String
-        get() = "${owner ?: "Unknown"}/$name"
+        get() = if (!owner.isNullOrBlank() && owner != name) "$owner/$name" else name
 }
 
 /** Persists the list of saved playlists in a small JSON file in app storage. */
@@ -30,10 +30,16 @@ object PlaylistLibrary {
     fun normalizeUrl(url: String): String {
         return runCatching {
             val u = java.net.URI(url)
-            val query = u.query?.split('&')
-                ?.filter { it.startsWith("list=", ignoreCase = true) }
-                ?.joinToString("&")
-            java.net.URI(u.scheme, u.authority, u.path, query, null).toString()
+            val params = u.query?.split('&')?.filter { it.isNotBlank() }.orEmpty()
+            val list = params.filter { it.startsWith("list=", ignoreCase = true) }
+            val query = when {
+                list.isNotEmpty() -> list.joinToString("&")
+                else -> {
+                    val v = params.filter { it.startsWith("v=", ignoreCase = true) }
+                    if (v.isNotEmpty()) v.joinToString("&") else u.query
+                }
+            }
+            java.net.URI(u.scheme, u.authority, u.path, query?.takeIf { it.isNotBlank() }, null).toString()
         }.getOrDefault(url)
     }
 

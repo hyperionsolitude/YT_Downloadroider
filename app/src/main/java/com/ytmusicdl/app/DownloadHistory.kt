@@ -2,6 +2,7 @@ package com.ytmusicdl.app
 
 import android.content.Context
 import android.provider.MediaStore
+import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
 
@@ -12,6 +13,7 @@ import org.json.JSONObject
  */
 object DownloadHistory {
 
+    private const val TAG = "DownloadHistory"
     private const val PREFS = "download_history"
     private const val KEY_ENTRIES = "entries"
 
@@ -70,19 +72,19 @@ object DownloadHistory {
         return downloaded
     }
 
-    private fun namesInDestination(context: Context, folder: String): Set<String> {
+    private fun namesInDestination(context: Context, folder: String?): Set<String> {
         val tree = DownloadSettings.treeUri(context)
         if (tree != null) {
-            val dir = DocumentFile.fromTreeUri(context, tree)?.findFile(folder)
-                ?.takeIf { it.isDirectory }
-                ?: return emptySet()
+            val root = DocumentFile.fromTreeUri(context, tree) ?: return emptySet()
+            val dir = if (folder == null) root else root.findFile(folder)?.takeIf { it.isDirectory } ?: return emptySet()
             return dir.listFiles().mapNotNull { it.name }.toSet()
         }
 
         val names = mutableSetOf<String>()
+        val relativePath = if (folder == null) "${DownloadSettings.DEFAULT_ROOT}/" else "${DownloadSettings.DEFAULT_ROOT}/$folder/"
         val projection = arrayOf(MediaStore.Audio.Media.DISPLAY_NAME)
         val selection = "${MediaStore.Audio.Media.RELATIVE_PATH} = ?"
-        val args = arrayOf("${DownloadSettings.DEFAULT_ROOT}/$folder/")
+        val args = arrayOf(relativePath)
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
@@ -110,7 +112,7 @@ object DownloadHistory {
                 }
             }.toMutableMap()
         }.getOrElse { e ->
-            android.util.Log.e("DownloadHistory", "parse failed", e)
+            Log.w(TAG, "Failed to parse download history; starting fresh", e)
             mutableMapOf()
         }
     }

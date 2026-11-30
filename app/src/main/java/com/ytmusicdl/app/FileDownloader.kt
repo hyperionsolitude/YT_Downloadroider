@@ -115,7 +115,7 @@ object FileDownloader {
         val lastPercent = AtomicInteger(-1)
         val resumed = chunks.sumOf { partFile(partDir, it.index).length().coerceIn(0, it.length) }
         if (resumed > 0) {
-            Log.i(TAG, "Resuming ${destination.name}: $resumed of $total bytes already on disk")
+            Log.d(TAG, "Resuming ${destination.name}: $resumed of $total bytes already on disk")
         }
         val written = AtomicLong(resumed)
 
