@@ -24,7 +24,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val tracks: List<Track> = emptyList(),
         val selected: Set<String> = emptySet(),
         val downloaded: Set<String> = emptySet(),
-        val savedPlaylists: List<SavedPlaylist> = emptyList()
+        val savedPlaylists: List<SavedPlaylist> = emptyList(),
+        val downloadMode: DownloadMode = DownloadMode.AUDIO,
+        val videoQuality: String = "best"
     )
 
     private val _ui = MutableStateFlow(UiState(savedPlaylists = PlaylistLibrary.load(application)))
@@ -50,7 +52,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val downloaded = withContext(Dispatchers.IO) {
                     runCatching {
-                        DownloadHistory.existingVideoIds(getApplication(), result.folderName, result.tracks)
+                        DownloadHistory.existingVideoIds(
+                            getApplication(),
+                            result.folderName,
+                            result.tracks,
+                            _ui.value.downloadMode
+                        )
                     }.getOrDefault(emptySet())
                 }
                 _ui.update {
@@ -127,13 +134,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val downloaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    DownloadHistory.existingVideoIds(getApplication(), state.downloadFolder, state.tracks)
+                    DownloadHistory.existingVideoIds(getApplication(), state.downloadFolder, state.tracks, state.downloadMode)
                 }.getOrDefault(emptySet())
             }
             _ui.update {
                 it.copy(
                     downloaded = downloaded,
-                    selected = it.selected - downloaded
+                    selected = it.tracks
+                        .filter { track -> track.videoId !in downloaded }
+                        .map { track -> track.videoId }
+                        .toSet()
                 )
             }
         }
@@ -169,6 +179,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDownloadMode(mode: DownloadMode) {
+        _ui.update { it.copy(downloadMode = mode) }
+        refreshDownloaded()
+    }
+
+    fun setVideoQuality(quality: String) {
+        _ui.update { it.copy(videoQuality = quality) }
+    }
+
     /** Starts the download service; returns how many tracks were queued. */
     fun downloadSelected(): Int {
         val state = _ui.value
@@ -176,7 +195,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.videoId in state.selected && it.videoId !in state.downloaded
         }
         if (picked.isNotEmpty()) {
-            DownloadService.start(getApplication(), picked, state.downloadFolder)
+            DownloadService.start(
+                getApplication(),
+                picked,
+                state.downloadFolder,
+                state.downloadMode,
+                state.videoQuality
+            )
         }
         return picked.size
     }

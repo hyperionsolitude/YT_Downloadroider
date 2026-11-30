@@ -127,10 +127,23 @@ object DownloadSettings {
         }.getOrDefault(Space(0L, 0L))
     }
 
-    /** Rough download size: ~128 kbps AAC plus cover art and tags. */
-    fun estimateBytes(durationSeconds: Long): Long {
-        if (durationSeconds <= 0) return 3L * 1024 * 1024
-        return durationSeconds * 16_000L + 220_000L
+    /** Rough download size estimate for the selected format/quality. */
+    fun estimateBytes(
+        durationSeconds: Long,
+        mode: DownloadMode = DownloadMode.AUDIO,
+        videoQuality: String = "best"
+    ): Long {
+        if (durationSeconds <= 0) return if (mode == DownloadMode.VIDEO) 15L * 1024 * 1024 else 3L * 1024 * 1024
+        if (mode == DownloadMode.AUDIO) return durationSeconds * 16_000L + 220_000L
+        val kbps = when (videoQuality) {
+            "144p" -> 250
+            "240p" -> 400
+            "360p" -> 700
+            "480p" -> 1_200
+            "720p" -> 2_500
+            else -> 3_000 // best/unknown progressive
+        }
+        return durationSeconds * (kbps * 1_000L / 8L) + 300_000L
     }
 
     private fun prefs(context: Context) =

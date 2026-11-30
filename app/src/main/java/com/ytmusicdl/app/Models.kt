@@ -18,14 +18,19 @@ data class PlaylistResult(
     val folderName: String? = name
 )
 
-/** Fully resolved track data right before download (metadata + direct audio URL). */
+enum class DownloadMode { AUDIO, VIDEO }
+
+/** Fully resolved track data right before download (metadata + direct media URL). */
 data class ResolvedTrack(
     val title: String,
     val artist: String,
-    val audioUrl: String,
+    val mediaUrl: String,
     val extension: String,
     val thumbnailUrl: String?,
-    val durationSeconds: Long
+    val durationSeconds: Long,
+    val isVideo: Boolean = false,
+    /** When set, [mediaUrl] is video-only and must be muxed with this audio stream. */
+    val audioUrl: String? = null
 )
 
 internal fun cleanArtist(name: String?): String {
