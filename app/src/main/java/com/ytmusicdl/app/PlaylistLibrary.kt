@@ -27,15 +27,25 @@ object PlaylistLibrary {
 
     private fun file(context: Context): File = File(context.filesDir, FILE_NAME)
 
+    fun normalizeUrl(url: String): String {
+        return runCatching {
+            val u = java.net.URI(url)
+            val query = u.query?.split('&')
+                ?.filter { it.startsWith("list=", ignoreCase = true) }
+                ?.joinToString("&")
+            java.net.URI(u.scheme, u.authority, u.path, query, null).toString()
+        }.getOrDefault(url)
+    }
+
     fun load(context: Context): List<SavedPlaylist> {
         return runCatching {
             val text = file(context).takeIf { it.exists() }?.readText().orEmpty()
             if (text.isBlank()) return emptyList()
             val arr = JSONArray(text)
-            (0 until arr.length()).map { i ->
+            val list = (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 SavedPlaylist(
-                    url = o.getString("url"),
+                    url = normalizeUrl(o.getString("url")),
                     name = o.optString("name", "Playlist"),
                     owner = o.optString("owner").takeIf { it.isNotBlank() },
                     treeUri = o.optString("treeUri").takeIf { it.isNotBlank() },
@@ -43,26 +53,39 @@ object PlaylistLibrary {
                     savedAt = o.optLong("savedAt", System.currentTimeMillis())
                 )
             }
+            val seen = mutableSetOf<String>()
+            list.sortedByDescending { it.savedAt }.filter { sp ->
+                val key = "${sp.label}|${sp.url}|${sp.treeUri}|${sp.treeName}"
+                if (key in seen) false else { seen.add(key); true }
+            }
         }.getOrDefault(emptyList())
     }
 
     fun save(context: Context, playlist: SavedPlaylist) {
+        val normalized = playlist.copy(url = normalizeUrl(playlist.url))
         val current = load(context).toMutableList()
-        val index = current.indexOfFirst { it.url == playlist.url }
-        if (index >= 0) current[index] = playlist else current.add(0, playlist)
-        // Keep most recently used first.
+        val index = current.indexOfFirst {
+            it.label == normalized.label &&
+                normalizeUrl(it.url) == normalized.url &&
+                it.treeUri == normalized.treeUri &&
+                it.treeName == normalized.treeName
+        }
+        if (index >= 0) current[index] = normalized.copy(savedAt = System.currentTimeMillis())
+        else current.add(0, normalized)
         current.sortByDescending { it.savedAt }
         write(context, current)
     }
 
     fun delete(context: Context, url: String) {
-        val current = load(context).filterNot { it.url == url }
+        val normalized = normalizeUrl(url)
+        val current = load(context).filterNot { normalizeUrl(it.url) == normalized }
         write(context, current)
     }
 
     fun updateDestination(context: Context, url: String, treeUri: String?, treeName: String?) {
+        val normalized = normalizeUrl(url)
         val current = load(context).toMutableList()
-        val index = current.indexOfFirst { it.url == url }
+        val index = current.indexOfFirst { normalizeUrl(it.url) == normalized }
         if (index < 0) return
         current[index] = current[index].copy(treeUri = treeUri, treeName = treeName, savedAt = System.currentTimeMillis())
         write(context, current)
