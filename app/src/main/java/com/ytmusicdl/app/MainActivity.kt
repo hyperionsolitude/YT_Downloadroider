@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -395,11 +396,23 @@ private fun TrackRow(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(
-            checked = selected,
-            onCheckedChange = if (downloaded) null else { { onToggle() } },
-            enabled = !downloaded
-        )
+        if (downloaded) {
+            Checkbox(
+                checked = true,
+                onCheckedChange = null,
+                enabled = false,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = Color(0xFF2E7D32),
+                    checkmarkColor = Color.White,
+                    disabledCheckedColor = Color(0xFF2E7D32)
+                )
+            )
+        } else {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onToggle() }
+            )
+        }
 
         AsyncImage(
             model = track.thumbnailUrl,
@@ -445,7 +458,7 @@ private fun TrackRow(
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(22.dp)
             )
-            progress?.status == DownloadService.Status.DONE || (progress == null && downloaded) -> Icon(
+            progress?.status == DownloadService.Status.DONE && !downloaded -> Icon(
                 Icons.Default.CheckCircle,
                 contentDescription = "Downloaded",
                 tint = Color(0xFF2E7D32),

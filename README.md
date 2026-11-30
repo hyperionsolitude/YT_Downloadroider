@@ -24,7 +24,8 @@ A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the 
 - Paste a YouTube Music or YouTube playlist URL and fetch all pages of the playlist.
 - Thumbnail list with checkboxes, select all / clear, duration.
 - **Parallel downloads**: up to 3 tracks at once, and each track is fetched over 4 HTTP range connections when the server supports it. This works around per-connection throttling and keeps a fast link busy.
-- Background downloads in a foreground service with an overall progress notification and a partial wake lock.
+- Background downloads in a foreground service with an overall progress notification and a partial wake lock. Downloads keep running with the app in the background or the screen off (verified on Android 16).
+- Downloaded tracks get a green checked box (same size as the selection checkbox, so rows stay aligned) and stay unselected.
 - Automatic retry (re-resolves the audio URL) on transient HTTP 403 / connection aborts, plus per-chunk retries.
 - **Folder picker**: choose any destination through the Storage Access Framework (phone storage or SD card). The playlist name is created automatically as a subfolder (`<chosen folder>/<playlist name>/`). The folder permission is persisted across restarts.
 - The destination row shows which volume is used (`Phone/...` or `SD card/...`).
