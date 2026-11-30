@@ -2,13 +2,17 @@ package com.ytmusicdl.app
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 /**
  * Remembers where finished tracks should go. By default they land in
- * `Music/<playlist name>` via MediaStore; the user can pick any folder
- * through the Storage Access Framework instead.
+ * `Music/<playlist name>` on the phone's shared storage via MediaStore; the user
+ * can pick any folder (including the SD card) through the Storage Access Framework.
  */
 object DownloadSettings {
 
@@ -17,6 +21,10 @@ object DownloadSettings {
     private const val KEY_TREE_NAME = "tree_name"
 
     const val DEFAULT_ROOT = "Music"
+    private const val PHONE = "Phone"
+    private const val SD_CARD = "SD card"
+
+    data class Space(val freeBytes: Long, val totalBytes: Long)
 
     fun treeUri(context: Context): Uri? {
         val raw = prefs(context).getString(KEY_TREE_URI, null)
@@ -40,24 +48,22 @@ object DownloadSettings {
     fun resolveFolderName(context: Context, uri: Uri): String? =
         runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
 
-    /**
-     * Best-effort filesystem path for a SAF tree on primary or removable storage.
-     * Used only to ask the media scanner to index files written through SAF.
-     */
-    fun treeFilePath(context: Context, uri: Uri): String? = runCatching {
-        val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+    /** "Phone" for internal shared storage, "SD card" for removable volumes. */
+    fun volumeLabel(context: Context, uri: Uri? = treeUri(context)): String {
+        if (uri == null) return PHONE
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            ?: return PHONE
         val volume = docId.substringBefore(':', "")
-        val relative = docId.substringAfter(':', "")
-        if (volume.isBlank()) return@runCatching null
+        if (volume.isBlank() || volume.equals("primary", ignoreCase = true)) return PHONE
 
-        val root = if (volume.equals("primary", ignoreCase = true)) {
-            android.os.Environment.getExternalStorageDirectory().absolutePath
-        } else {
-            "/storage/$volume"
-        }
-        val path = File(root, relative)
-        if (path.exists()) path.absolutePath else null
-    }.getOrNull()
+        val removable = runCatching {
+            context.getSystemService(StorageManager::class.java)
+                .storageVolumes
+                .firstOrNull { it.uuid.equals(volume, ignoreCase = true) }
+                ?.isRemovable
+        }.getOrNull()
+        return if (removable == true) SD_CARD else "Storage"
+    }
 
     /** Directory name derived from the playlist title. */
     fun playlistFolder(playlistName: String?): String {
@@ -74,7 +80,47 @@ object DownloadSettings {
     fun displayPath(context: Context, playlistName: String?): String {
         val folder = playlistFolder(playlistName)
         val root = folderName(context)?.takeIf { it.isNotBlank() } ?: DEFAULT_ROOT
-        return "$root/$folder"
+        return "${volumeLabel(context)}/$root/$folder"
+    }
+
+    /**
+     * Best-effort filesystem path for a SAF tree on primary or removable storage.
+     * Used to ask the media scanner to index SAF-written files and to read free space.
+     */
+    fun treeFilePath(context: Context, uri: Uri?): String? {
+        if (uri == null) return null
+        return runCatching {
+            val docId = DocumentsContract.getTreeDocumentId(uri)
+            val volume = docId.substringBefore(':', "")
+            val relative = docId.substringAfter(':', "")
+            if (volume.isBlank()) return@runCatching null
+
+            val root = if (volume.equals("primary", ignoreCase = true)) {
+                @Suppress("DEPRECATION")
+                Environment.getExternalStorageDirectory().absolutePath
+            } else {
+                "/storage/$volume"
+            }
+            val path = File(root, relative)
+            if (path.exists()) path.absolutePath else null
+        }.getOrNull()
+    }
+
+    /** Free and total bytes of the volume that will receive the files. */
+    fun destinationSpace(context: Context): Space {
+        val customPath = treeFilePath(context, treeUri(context))
+        @Suppress("DEPRECATION")
+        val fallback = Environment.getExternalStorageDirectory().absolutePath
+        return runCatching {
+            val stat = StatFs(customPath ?: fallback)
+            Space(stat.availableBytes, stat.totalBytes)
+        }.getOrDefault(Space(0L, 0L))
+    }
+
+    /** Rough download size: ~128 kbps AAC plus cover art and tags. */
+    fun estimateBytes(durationSeconds: Long): Long {
+        if (durationSeconds <= 0) return 3L * 1024 * 1024
+        return durationSeconds * 16_000L + 220_000L
     }
 
     private fun prefs(context: Context) =

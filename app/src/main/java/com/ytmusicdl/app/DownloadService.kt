@@ -185,19 +185,32 @@ class DownloadService : Service() {
     }
 
     private suspend fun runQueue(tracks: List<Track>, playlistName: String?) {
+        val playlistIds = tracks.map { it.videoId }.toSet()
+        val alreadyDownloaded = runCatching {
+            DownloadHistory.existingVideoIds(this, playlistName, tracks)
+        }.getOrDefault(emptySet()).intersect(playlistIds)
+
+        val pending = tracks.filter { it.videoId !in alreadyDownloaded }
+
         _state.value = UiState(
             running = true,
             total = tracks.size,
-            items = tracks.associate { it.videoId to ItemProgress(Status.QUEUED) }
+            finished = alreadyDownloaded.size,
+            items = tracks.associate {
+                it.videoId to if (it.videoId in alreadyDownloaded) {
+                    ItemProgress(Status.DONE, 1f)
+                } else {
+                    ItemProgress(Status.QUEUED)
+                }
+            }
         )
 
-        val destination = DownloadSettings.displayPath(this, playlistName)
         val gate = Semaphore(MAX_PARALLEL_TRACKS)
-        val finished = AtomicInteger(0)
+        val finished = AtomicInteger(alreadyDownloaded.size)
         val active = AtomicInteger(0)
 
         coroutineScope {
-            tracks.map { track ->
+            pending.map { track ->
                 async {
                     gate.withPermit {
                         active.incrementAndGet()
@@ -249,15 +262,18 @@ class DownloadService : Service() {
         }
 
         val failed = _state.value.items.values.count { it.status == Status.FAILED }
-        val ok = tracks.size - failed
+        val saved = pending.size - failed
         _state.update { it.copy(running = false, current = null) }
 
+        val parts = buildList {
+            if (saved > 0) add("$saved downloaded")
+            if (alreadyDownloaded.isNotEmpty()) add("${alreadyDownloaded.size} already present")
+            if (failed > 0) add("$failed failed")
+        }
+        val summary = parts.joinToString(", ").ifBlank { "Nothing to do" }
+
         publishNotification(
-            text = if (failed == 0) {
-                "Finished • $ok track(s) saved to $destination"
-            } else {
-                "Finished • $ok saved, $failed failed"
-            },
+            text = "Finished • $summary",
             progress = 100,
             indeterminate = false,
             ongoing = false,
@@ -310,7 +326,7 @@ class DownloadService : Service() {
         val title = resolved.title.ifBlank { track.title }
         val artist = resolved.artist.ifBlank { track.artist }
         val extension = resolved.extension
-        val fileName = "${sanitize("$artist - $title")}.$extension"
+        val fileName = "${sanitizeFileName("$artist - $title")}.$extension"
         val raw = File(cacheDir, "raw_${track.videoId}.$extension")
         val tagged = File(cacheDir, "tagged_${track.videoId}.m4a")
 
@@ -331,6 +347,8 @@ class DownloadService : Service() {
                 Log.w(TAG, "Track ${track.title} only has a WebM stream; saving without tags")
                 publishFile(raw, fileName, extension, playlistName)
             }
+
+            DownloadHistory.record(this, track.videoId, fileName)
         } finally {
             raw.delete()
             tagged.delete()
@@ -447,6 +465,14 @@ class DownloadService : Service() {
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
             val resolver = contentResolver
+            // Avoid "name (1).m4a" duplicates when a previous run left the file behind.
+            runCatching {
+                resolver.delete(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.DISPLAY_NAME} = ?",
+                    arrayOf("Music/$folderName/", fileName)
+                )
+            }
             val uri: Uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IOException("Could not create MediaStore entry")
             try {
@@ -474,15 +500,6 @@ class DownloadService : Service() {
         }
     }
 
-    private fun sanitize(name: String): String {
-        val cleaned = name
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .trim('.')
-        val limited = if (cleaned.length > 120) cleaned.take(120).trim() else cleaned
-        return limited.ifBlank { "track" }
-    }
 
     private fun setItem(videoId: String, progress: ItemProgress) {
         _state.update { state ->
