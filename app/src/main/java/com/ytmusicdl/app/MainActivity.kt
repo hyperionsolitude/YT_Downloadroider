@@ -1,6 +1,7 @@
 package com.ytmusicdl.app
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -54,13 +55,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,6 +123,35 @@ private fun MainScreen(viewModel: MainViewModel) {
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    var destination by remember {
+        mutableStateOf(DownloadSettings.displayPath(context, state.playlistName))
+    }
+    var customDestination by remember {
+        mutableStateOf(DownloadSettings.treeUri(context) != null)
+    }
+
+    val folderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            val name = DownloadSettings.resolveFolderName(context, uri) ?: "Selected folder"
+            DownloadSettings.setDestination(context, uri, name)
+            destination = DownloadSettings.displayPath(context, state.playlistName)
+            customDestination = true
+        }
+    }
+
+    LaunchedEffect(state.playlistName) {
+        destination = DownloadSettings.displayPath(context, state.playlistName)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -156,7 +189,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         val count = viewModel.downloadSelected()
                         if (count > 0) {
                             scope.launch {
-                                snackbarHostState.showSnackbar("Queued $count track(s). Saving to Music/YtMusicDL")
+                                snackbarHostState.showSnackbar("Queued $count track(s). Saving to $destination")
                             }
                         }
                     }
@@ -211,6 +244,19 @@ private fun MainScreen(viewModel: MainViewModel) {
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+
+                Spacer(Modifier.height(8.dp))
+
+                DestinationRow(
+                    destination = destination,
+                    custom = customDestination,
+                    onPick = { folderLauncher.launch(null) },
+                    onReset = {
+                        DownloadSettings.setDestination(context, null, null)
+                        destination = DownloadSettings.displayPath(context, state.playlistName)
+                        customDestination = false
+                    }
+                )
             }
 
             if (state.tracks.isNotEmpty()) {
@@ -250,7 +296,7 @@ private fun MainScreen(viewModel: MainViewModel) {
             Box(modifier = Modifier.weight(1f)) {
                 if (state.tracks.isEmpty() && !state.loading) {
                     Text(
-                        text = "Paste a YouTube Music playlist link and tap Fetch.\nDownloads are saved to Music/YtMusicDL with title, artist and cover art.",
+                        text = "Paste a YouTube Music playlist link and tap Fetch.\nDownloads are saved to the folder above with title, artist and cover art.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -270,6 +316,37 @@ private fun MainScreen(viewModel: MainViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DestinationRow(
+    destination: String,
+    custom: Boolean,
+    onPick: () -> Unit,
+    onReset: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Save to",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = destination,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        TextButton(onClick = onPick) { Text("Change") }
+        if (custom) {
+            TextButton(onClick = onReset) { Text("Reset") }
         }
     }
 }
@@ -367,7 +444,7 @@ private fun DownloadBar(
             if (download.running) {
                 Text(
                     text = if (download.total > 0) {
-                        "Downloading ${(download.finished + 1).coerceAtMost(download.total)}/${download.total}…"
+                        "Downloading • ${download.finished}/${download.total} done"
                     } else {
                         "Downloading…"
                     },

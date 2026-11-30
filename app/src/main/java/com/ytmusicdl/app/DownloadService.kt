@@ -19,24 +19,31 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 
 /**
@@ -65,22 +72,25 @@ class DownloadService : Service() {
         private const val TAG = "DownloadService"
         const val ACTION_START = "com.ytmusicdl.app.action.START_DOWNLOADS"
         const val EXTRA_TRACKS = "extra_tracks"
+        const val EXTRA_PLAYLIST_NAME = "extra_playlist_name"
 
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 42
         private const val MAX_COVER_SIDE = 1000
         private const val MAX_ATTEMPTS = 3
+        private const val MAX_PARALLEL_TRACKS = 3
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
         private val _state = MutableStateFlow(UiState())
         val state: StateFlow<UiState> = _state.asStateFlow()
 
-        fun start(context: Context, tracks: List<Track>) {
+        fun start(context: Context, tracks: List<Track>, playlistName: String? = null) {
             if (tracks.isEmpty()) return
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TRACKS, encodeTracks(tracks))
+                putExtra(EXTRA_PLAYLIST_NAME, playlistName)
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -156,6 +166,7 @@ class DownloadService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME)
 
         acquireWakeLock()
         startForeground(
@@ -169,52 +180,72 @@ class DownloadService : Service() {
         )
 
         worker?.cancel()
-        worker = scope.launch { runQueue(tracks) }
+        worker = scope.launch { runQueue(tracks, playlistName) }
         return START_NOT_STICKY
     }
 
-    private suspend fun runQueue(tracks: List<Track>) {
+    private suspend fun runQueue(tracks: List<Track>, playlistName: String?) {
         _state.value = UiState(
             running = true,
             total = tracks.size,
             items = tracks.associate { it.videoId to ItemProgress(Status.QUEUED) }
         )
 
-        var finished = 0
-        tracks.forEachIndexed { index, track ->
-            setItem(track.videoId, ItemProgress(Status.RUNNING, 0f))
-            _state.update { it.copy(current = track.title, finished = finished) }
-            publishNotification(
-                text = "Track ${index + 1}/${tracks.size} • ${track.title}",
-                progress = 0,
-                indeterminate = true,
-                ongoing = true,
-                force = true
-            )
+        val destination = DownloadSettings.displayPath(this, playlistName)
+        val gate = Semaphore(MAX_PARALLEL_TRACKS)
+        val finished = AtomicInteger(0)
+        val active = AtomicInteger(0)
 
-            try {
-                downloadOne(track) { fraction ->
-                    setItem(track.videoId, ItemProgress(Status.RUNNING, fraction))
-                    publishNotification(
-                        text = "Track ${index + 1}/${tracks.size} • ${track.title}",
-                        progress = (fraction * 100).toInt(),
-                        indeterminate = false,
-                        ongoing = true
-                    )
+        coroutineScope {
+            tracks.map { track ->
+                async {
+                    gate.withPermit {
+                        active.incrementAndGet()
+                        setItem(track.videoId, ItemProgress(Status.RUNNING, 0f))
+                        _state.update { it.copy(current = track.title) }
+                        publishNotification(
+                            text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                            progress = overallPercent(tracks.size),
+                            indeterminate = false,
+                            ongoing = true,
+                            force = true
+                        )
+
+                        try {
+                            downloadOne(track, playlistName) { fraction ->
+                                setItem(track.videoId, ItemProgress(Status.RUNNING, fraction))
+                                publishNotification(
+                                    text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                                    progress = overallPercent(tracks.size),
+                                    indeterminate = false,
+                                    ongoing = true
+                                )
+                            }
+                            setItem(track.videoId, ItemProgress(Status.DONE, 1f))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            Log.e(TAG, "Failed to download ${track.title}", t)
+                            setItem(
+                                track.videoId,
+                                ItemProgress(Status.FAILED, 0f, t.message ?: "Download failed")
+                            )
+                        } finally {
+                            active.decrementAndGet()
+                        }
+
+                        val done = finished.incrementAndGet()
+                        _state.update { it.copy(finished = done) }
+                        publishNotification(
+                            text = "$done/${tracks.size} done • ${active.get()} downloading",
+                            progress = overallPercent(tracks.size),
+                            indeterminate = false,
+                            ongoing = true,
+                            force = true
+                        )
+                    }
                 }
-                setItem(track.videoId, ItemProgress(Status.DONE, 1f))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Log.e(TAG, "Failed to download ${track.title}", t)
-                setItem(
-                    track.videoId,
-                    ItemProgress(Status.FAILED, 0f, t.message ?: "Download failed")
-                )
-            }
-
-            finished++
-            _state.update { it.copy(finished = finished) }
+            }.awaitAll()
         }
 
         val failed = _state.value.items.values.count { it.status == Status.FAILED }
@@ -223,7 +254,7 @@ class DownloadService : Service() {
 
         publishNotification(
             text = if (failed == 0) {
-                "Finished • $ok track(s) saved to Music/YtMusicDL"
+                "Finished • $ok track(s) saved to $destination"
             } else {
                 "Finished • $ok saved, $failed failed"
             },
@@ -238,11 +269,24 @@ class DownloadService : Service() {
         stopSelf()
     }
 
-    private suspend fun downloadOne(track: Track, onProgress: (Float) -> Unit) {
+    /** Overall queue progress: completed tracks plus the partial progress of running ones. */
+    private fun overallPercent(total: Int): Int {
+        if (total <= 0) return 0
+        val items = _state.value.items.values
+        val done = items.count { it.status == Status.DONE || it.status == Status.FAILED }
+        val running = items.filter { it.status == Status.RUNNING }.sumOf { it.progress.toDouble() }
+        return (((done + running) / total) * 100).toInt().coerceIn(0, 100)
+    }
+
+    private suspend fun downloadOne(
+        track: Track,
+        playlistName: String?,
+        onProgress: (Float) -> Unit
+    ) {
         var lastError: Throwable? = null
         for (attempt in 0 until MAX_ATTEMPTS) {
             try {
-                downloadAttempt(track, onProgress)
+                downloadAttempt(track, playlistName, onProgress)
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -257,7 +301,11 @@ class DownloadService : Service() {
         throw lastError ?: IOException("Download failed")
     }
 
-    private suspend fun downloadAttempt(track: Track, onProgress: (Float) -> Unit) {
+    private suspend fun downloadAttempt(
+        track: Track,
+        playlistName: String?,
+        onProgress: (Float) -> Unit
+    ) {
         val resolved = MusicExtractor.resolve(track.url)
         val title = resolved.title.ifBlank { track.title }
         val artist = resolved.artist.ifBlank { track.artist }
@@ -267,60 +315,25 @@ class DownloadService : Service() {
         val tagged = File(cacheDir, "tagged_${track.videoId}.m4a")
 
         try {
-            downloadToFile(resolved.audioUrl, raw, onProgress)
+            FileDownloader.download(resolved.audioUrl, raw, onProgress)
 
             if (extension == "m4a") {
                 val cover = runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
                     .getOrNull()
                 val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
                 if (taggedOk && tagged.exists()) {
-                    publishFile(tagged, fileName, extension)
+                    publishFile(tagged, fileName, extension, playlistName)
                 } else {
                     Log.w(TAG, "Publishing ${track.title} without embedded tags")
-                    publishFile(raw, fileName, extension)
+                    publishFile(raw, fileName, extension, playlistName)
                 }
             } else {
                 Log.w(TAG, "Track ${track.title} only has a WebM stream; saving without tags")
-                publishFile(raw, fileName, extension)
+                publishFile(raw, fileName, extension, playlistName)
             }
         } finally {
             raw.delete()
             tagged.delete()
-        }
-    }
-
-    private fun downloadToFile(url: String, destination: File, onProgress: (Float) -> Unit) {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .build()
-
-        MusicExtractor.http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code} for audio stream")
-            val body = response.body ?: throw IOException("Empty audio response")
-            val total = body.contentLength()
-
-            body.byteStream().use { input ->
-                destination.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var written = 0L
-                    var lastPercent = -1
-
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (total > 0) {
-                            val percent = (written * 100 / total).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress((written.toFloat() / total).coerceIn(0f, 1f))
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -371,15 +384,66 @@ class DownloadService : Service() {
         }
     }
 
-    /** Copies the tagged temp file into the shared Music library. */
-    private fun publishFile(temp: File, fileName: String, extension: String) {
+    /**
+     * Stores the finished file in the chosen folder. If the user picked a folder through the
+     * Storage Access Framework it is written there, otherwise it goes to
+     * `Music/<playlist name>` through MediaStore so music players index it.
+     */
+    private fun publishFile(
+        temp: File,
+        fileName: String,
+        extension: String,
+        playlistName: String?
+    ) {
         val mimeType = if (extension == "m4a") "audio/mp4" else "audio/webm"
+        val folder = DownloadSettings.playlistFolder(playlistName)
 
+        val tree = DownloadSettings.treeUri(this)
+        if (tree != null && publishToTree(tree, temp, fileName, mimeType, folder)) return
+
+        publishToMediaStore(temp, fileName, mimeType, folder)
+    }
+
+    private fun publishToTree(
+        tree: Uri,
+        temp: File,
+        fileName: String,
+        mimeType: String,
+        folderName: String
+    ): Boolean = runCatching {
+        val root = DocumentFile.fromTreeUri(this, tree) ?: return@runCatching false
+        val folder = root.findFile(folderName)?.takeIf { it.isDirectory }
+            ?: root.createDirectory(folderName)
+            ?: return@runCatching false
+
+        folder.findFile(fileName)?.delete()
+        val document = folder.createFile(mimeType, fileName) ?: return@runCatching false
+        contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
+            temp.inputStream().use { it.copyTo(output) }
+        } ?: return@runCatching false
+
+        // Let MediaStore know about the file so music players and cover views pick it up.
+        DownloadSettings.treeFilePath(this, tree)?.let { rootPath ->
+            val written = File(File(rootPath, folderName), document.name ?: fileName)
+            MediaScannerConnection.scanFile(this, arrayOf(written.absolutePath), arrayOf(mimeType), null)
+        }
+        true
+    }.getOrElse { t ->
+        Log.w(TAG, "Could not write to the selected folder, using Music/$folderName", t)
+        false
+    }
+
+    private fun publishToMediaStore(
+        temp: File,
+        fileName: String,
+        mimeType: String,
+        folderName: String
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/YtMusicDL")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/$folderName")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
             val resolver = contentResolver
@@ -398,7 +462,7 @@ class DownloadService : Service() {
         } else {
             @Suppress("DEPRECATION")
             val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-            val targetDir = File(musicDir, "YtMusicDL").apply { if (!exists()) mkdirs() }
+            val targetDir = File(musicDir, folderName).apply { if (!exists()) mkdirs() }
             val target = File(targetDir, fileName)
             temp.copyTo(target, overwrite = true)
             MediaScannerConnection.scanFile(
