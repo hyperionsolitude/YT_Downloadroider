@@ -56,7 +56,11 @@ object MusicExtractor {
             next = if (page.hasNextPage()) page.nextPage else null
         }
 
-        PlaylistResult(info.name?.trim().orEmpty().ifBlank { "Playlist" }, tracks.values.toList())
+        PlaylistResult(
+            name = info.name?.trim().orEmpty().ifBlank { "Playlist" },
+            owner = info.uploaderName?.trim()?.takeIf { it.isNotBlank() },
+            tracks = tracks.values.toList()
+        )
     }
 
     /** Resolves the best progressive audio stream plus the freshest metadata for a track. */

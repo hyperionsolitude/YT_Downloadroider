@@ -33,6 +33,10 @@ object DownloadSettings {
 
     fun folderName(context: Context): String? = prefs(context).getString(KEY_TREE_NAME, null)
 
+    /** Current destination as (treeUri string, treeName), or (null, null) for default. */
+    fun currentDestination(context: Context): Pair<String?, String?> =
+        treeUri(context)?.toString() to folderName(context)
+
     fun setDestination(context: Context, uri: Uri?, name: String?) {
         prefs(context).edit().apply {
             if (uri == null) {

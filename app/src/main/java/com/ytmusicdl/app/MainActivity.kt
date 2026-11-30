@@ -23,16 +23,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -123,6 +129,7 @@ private fun MainScreen(viewModel: MainViewModel) {
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(pageCount = { 2 })
     val context = LocalContext.current
 
     var destination by remember {
@@ -147,6 +154,9 @@ private fun MainScreen(viewModel: MainViewModel) {
             destination = DownloadSettings.displayPath(context, state.playlistName)
             customDestination = true
             viewModel.refreshDownloaded()
+            if (state.url.isNotBlank()) {
+                viewModel.updateSavedDestination(state.url, uri.toString(), name)
+            }
         }
     }
 
@@ -180,7 +190,30 @@ private fun MainScreen(viewModel: MainViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("YT Music DL", fontWeight = FontWeight.SemiBold) },
+                title = {
+                    Text(
+                        if (pagerState.currentPage == 0) "YT Music DL" else "Saved playlists",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                navigationIcon = {
+                    if (pagerState.currentPage == 1) {
+                        IconButton(onClick = {
+                            scope.launch { pagerState.animateScrollToPage(0) }
+                        }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
+                actions = {
+                    if (pagerState.currentPage == 0) {
+                        IconButton(onClick = {
+                            scope.launch { pagerState.animateScrollToPage(1) }
+                        }) {
+                            Icon(Icons.Default.LibraryMusic, contentDescription = "Saved playlists")
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
@@ -189,7 +222,7 @@ private fun MainScreen(viewModel: MainViewModel) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (state.tracks.isNotEmpty()) {
+            if (pagerState.currentPage == 0 && state.tracks.isNotEmpty()) {
                 val selectedTracks = state.tracks.filter {
                     it.videoId in state.selected && it.videoId !in state.downloaded
                 }
@@ -216,12 +249,15 @@ private fun MainScreen(viewModel: MainViewModel) {
             }
         }
     ) { innerPadding ->
-        Column(
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+        ) { page ->
+            when (page) {
+                0 -> Column(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                 OutlinedTextField(
                     value = state.url,
                     onValueChange = viewModel::onUrlChange,
@@ -275,6 +311,9 @@ private fun MainScreen(viewModel: MainViewModel) {
                         destination = DownloadSettings.displayPath(context, state.playlistName)
                         customDestination = false
                         viewModel.refreshDownloaded()
+                        if (state.url.isNotBlank()) {
+                            viewModel.updateSavedDestination(state.url, null, null)
+                        }
                     }
                 )
             }
@@ -342,6 +381,84 @@ private fun MainScreen(viewModel: MainViewModel) {
                             progress = download.items[track.videoId],
                             onToggle = { viewModel.toggle(track.videoId) }
                         )
+                    }
+                }
+            }
+                } // page 0 column
+                1 -> LibraryPage(
+                    saved = state.savedPlaylists,
+                    onLoad = { saved ->
+                        viewModel.loadSavedPlaylist(saved)
+                        scope.launch { pagerState.animateScrollToPage(0) }
+                    },
+                    onDelete = { viewModel.deleteSavedPlaylist(it) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryPage(
+    saved: List<SavedPlaylist>,
+    onLoad: (SavedPlaylist) -> Unit,
+    onDelete: (SavedPlaylist) -> Unit
+) {
+    if (saved.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "No saved playlists yet.\nFetch a playlist and it will appear here.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(saved, key = { it.url }) { sp ->
+            Card(
+                onClick = { onLoad(sp) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = sp.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = sp.url,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        sp.treeName?.let { name ->
+                            Text(
+                                text = "Destination: $name",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onDelete(sp) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove")
                     }
                 }
             }
