@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -396,22 +395,23 @@ private fun TrackRow(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (downloaded) {
-            Checkbox(
-                checked = true,
-                onCheckedChange = null,
-                enabled = false,
-                colors = CheckboxDefaults.colors(
-                    checkedColor = Color(0xFF2E7D32),
-                    checkmarkColor = Color.White,
-                    disabledCheckedColor = Color(0xFF2E7D32)
+        Box(
+            modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (downloaded) {
+                // Same 48dp slot as the normal checkbox so thumbnails always line up.
+                Checkbox(
+                    checked = false,
+                    onCheckedChange = null,
+                    enabled = false
                 )
-            )
-        } else {
-            Checkbox(
-                checked = selected,
-                onCheckedChange = { onToggle() }
-            )
+            } else {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onToggle() }
+                )
+            }
         }
 
         AsyncImage(
@@ -458,7 +458,7 @@ private fun TrackRow(
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(22.dp)
             )
-            progress?.status == DownloadService.Status.DONE && !downloaded -> Icon(
+            progress?.status == DownloadService.Status.DONE || (progress == null && downloaded) -> Icon(
                 Icons.Default.CheckCircle,
                 contentDescription = "Downloaded",
                 tint = Color(0xFF2E7D32),
