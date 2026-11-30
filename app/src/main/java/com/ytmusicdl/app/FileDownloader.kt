@@ -1,5 +1,6 @@
 package com.ytmusicdl.app
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -7,8 +8,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
@@ -18,6 +19,10 @@ import kotlin.math.min
  * Downloads a single stream. When the server supports HTTP range requests the file is split
  * across several connections, which works around per-connection throttling and uses the
  * available bandwidth. Falls back to a plain single-connection download when ranges fail.
+ *
+ * Each connection writes its own chunk file next to the destination, so an interrupted
+ * download (force stop, process death, cancelled service) resumes from the bytes that are
+ * already on disk instead of starting the track over.
  */
 object FileDownloader {
 
@@ -28,6 +33,10 @@ object FileDownloader {
     private const val MAX_CHUNK_ATTEMPTS = 3
     private const val BUFFER_SIZE = 64 * 1024
 
+    private data class Chunk(val index: Int, val start: Long, val end: Long) {
+        val length: Long get() = end - start + 1
+    }
+
     suspend fun download(url: String, destination: File, onProgress: (Float) -> Unit) {
         val total = probeLength(url)
         if (total >= MIN_SIZE_FOR_CHUNKING) {
@@ -37,7 +46,8 @@ object FileDownloader {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                android.util.Log.w(TAG, "Chunked download failed, falling back to one connection", t)
+                Log.w(TAG, "Chunked download failed, falling back to one connection", t)
+                discardParts(destination)
                 destination.delete()
                 false
             }
@@ -73,95 +83,125 @@ object FileDownloader {
         total: Long,
         onProgress: (Float) -> Unit
     ) = coroutineScope {
-        destination.delete()
+        val partDir = File(destination.parentFile, "${destination.name}.parts")
+        val stamp = File(partDir, "total")
+        val savedTotal = runCatching { stamp.readText().trim().toLong() }.getOrNull()
+        if (savedTotal != total) {
+            // Different stream (or first run): the old chunks are useless.
+            partDir.deleteRecursively()
+        }
+        partDir.mkdirs()
+        stamp.writeText(total.toString())
 
         val connections = min(
             CONNECTIONS.toLong(),
             max(1L, total / MIN_CHUNK_SIZE)
         ).toInt()
         val chunkSize = (total + connections - 1) / connections
+        val chunks = (0 until connections).map { index ->
+            val start = index * chunkSize
+            Chunk(index, start, min(total - 1, start + chunkSize - 1))
+        }
 
-        RandomAccessFile(destination, "rw").use { it.setLength(total) }
-        val file = RandomAccessFile(destination, "rw")
+        // Drop chunks from a previous run that used a different layout, and any that
+        // are longer than the current chunk (stale data).
+        partDir.listFiles()?.forEach { file ->
+            if (!file.name.startsWith(CHUNK_PREFIX)) return@forEach
+            val index = file.name.removePrefix(CHUNK_PREFIX).toIntOrNull()
+            val chunk = index?.let { chunks.getOrNull(it) }
+            if (chunk == null || file.length() > chunk.length) file.delete()
+        }
 
-        val written = AtomicLong(0)
         val lastPercent = AtomicInteger(-1)
+        val resumed = chunks.sumOf { partFile(partDir, it.index).length().coerceIn(0, it.length) }
+        if (resumed > 0) {
+            Log.i(TAG, "Resuming ${destination.name}: $resumed of $total bytes already on disk")
+        }
+        val written = AtomicLong(resumed)
 
-        fun reportProgress(bytes: Long) {
-            written.addAndGet(bytes)
+        fun reportProgress(delta: Long) {
+            val value = written.addAndGet(delta).coerceIn(0, total)
             if (total <= 0) return
-            val percent = (written.get() * 100 / total).toInt().coerceIn(0, 100)
+            val percent = (value * 100 / total).toInt()
             val previous = lastPercent.getAndUpdate { current -> max(current, percent) }
             if (percent != previous) {
-                onProgress((written.get().toFloat() / total).coerceIn(0f, 1f))
+                onProgress((value.toFloat() / total).coerceIn(0f, 1f))
             }
         }
 
-        try {
-            (0 until connections).map { index ->
-                val start = index * chunkSize
-                val end = min(total - 1, start + chunkSize - 1)
-                async(Dispatchers.IO) {
-                    downloadRange(url, file, start, end, ::reportProgress)
-                }
-            }.awaitAll()
-        } finally {
-            file.close()
-        }
+        if (resumed > 0) onProgress((resumed.toFloat() / total).coerceIn(0f, 1f))
 
+        // On cancellation/failure the chunk files stay on disk so the next run can resume.
+        chunks.map { chunk ->
+            async(Dispatchers.IO) {
+                downloadChunk(url, partFile(partDir, chunk.index), chunk, ::reportProgress)
+            }
+        }.awaitAll()
+
+        // Assemble the finished chunks into the final file.
+        destination.delete()
+        FileOutputStream(destination).use { output ->
+            chunks.forEach { chunk ->
+                partFile(partDir, chunk.index).inputStream().use { input ->
+                    input.copyTo(output, BUFFER_SIZE)
+                }
+            }
+        }
         if (destination.length() != total) {
             throw IOException("Incomplete file: ${destination.length()} of $total bytes")
         }
+
+        partDir.deleteRecursively()
         onProgress(1f)
     }
 
-    private fun downloadRange(
+    private fun downloadChunk(
         url: String,
-        file: RandomAccessFile,
-        start: Long,
-        end: Long,
+        partFile: File,
+        chunk: Chunk,
         onBytes: (Long) -> Unit
     ) {
-        val expected = end - start + 1
+        val expected = chunk.length
         var attempt = 0
         while (true) {
+            val have = partFile.length().coerceIn(0, expected)
+            if (have == expected) return
+
             var chunkWritten = 0L
             try {
+                val rangeStart = chunk.start + have
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", USER_AGENT)
-                    .header("Range", "bytes=$start-$end")
+                    .header("Range", "bytes=$rangeStart-${chunk.end}")
                     .build()
 
                 MusicExtractor.http.newCall(request).execute().use { response ->
                     if (response.code != 206) {
-                        throw IOException("HTTP ${response.code} for byte range $start-$end")
+                        throw IOException("HTTP ${response.code} for byte range $rangeStart-${chunk.end}")
                     }
                     val body = response.body ?: throw IOException("Empty range response")
 
-                    var position = start
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    body.byteStream().use { input ->
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            synchronized(file) {
-                                file.seek(position)
-                                file.write(buffer, 0, read)
+                    FileOutputStream(partFile, true).use { output ->
+                        body.byteStream().use { input ->
+                            val buffer = ByteArray(BUFFER_SIZE)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                chunkWritten += read
+                                onBytes(read.toLong())
                             }
-                            position += read
-                            chunkWritten += read
-                            onBytes(read.toLong())
                         }
                     }
+                }
 
-                    if (position != end + 1) {
-                        throw IOException("Short range read: ${position - start} of $expected bytes")
-                    }
+                if (partFile.length() != expected) {
+                    throw IOException("Short range read: ${partFile.length()} of $expected bytes")
                 }
                 return
             } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
+                if (t is CancellationException) throw t
                 // Undo the progress reported by the failed attempt so it is not double counted.
                 if (chunkWritten > 0) onBytes(-chunkWritten)
                 if (++attempt >= MAX_CHUNK_ATTEMPTS) throw t
@@ -171,39 +211,60 @@ object FileDownloader {
     }
 
     private fun downloadSingle(url: String, destination: File, onProgress: (Float) -> Unit) {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .build()
+        // Ranges are not available here, so a partial file cannot be resumed; still write to a
+        // temp file so an interrupted run does not leave a half track behind.
+        val temp = File(destination.parentFile, "${destination.name}.single")
+        try {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .build()
 
-        MusicExtractor.http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code} for audio stream")
-            val body = response.body ?: throw IOException("Empty audio response")
-            val total = body.contentLength()
+            MusicExtractor.http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code} for audio stream")
+                val body = response.body ?: throw IOException("Empty audio response")
+                val total = body.contentLength()
 
-            body.byteStream().use { input ->
-                destination.outputStream().use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    var written = 0L
-                    var lastPercent = -1
+                body.byteStream().use { input ->
+                    temp.outputStream().use { output ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        var written = 0L
+                        var lastPercent = -1
 
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (total > 0) {
-                            val percent = (written * 100 / total).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            if (total > 0) {
+                                val percent = (written * 100 / total).toInt()
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+                                }
                             }
                         }
                     }
                 }
             }
+
+            destination.delete()
+            if (!temp.renameTo(destination)) {
+                throw IOException("Could not move the finished download into place")
+            }
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
         }
     }
+
+    private fun partFile(dir: File, index: Int) = File(dir, "$CHUNK_PREFIX$index")
+
+    private fun discardParts(destination: File) {
+        File(destination.parentFile, "${destination.name}.parts").deleteRecursively()
+    }
+
+    private const val CHUNK_PREFIX = "chunk_"
 
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"

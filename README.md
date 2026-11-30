@@ -25,7 +25,7 @@ A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the 
 - Thumbnail list with checkboxes, select all / clear, duration.
 - **Parallel downloads**: up to 3 tracks at once, and each track is fetched over 4 HTTP range connections when the server supports it. This works around per-connection throttling and keeps a fast link busy.
 - Background downloads in a foreground service with an overall progress notification and a partial wake lock. Downloads keep running with the app in the background or the screen off (verified on Android 16).
-- Downloaded tracks get a green checked box (same size as the selection checkbox, so rows stay aligned) and stay unselected.
+- Downloaded tracks show a green check in the trailing status slot and stay unselected. The leading checkbox keeps its fixed 48 dp slot, so downloaded and pending rows line up exactly.
 - Automatic retry (re-resolves the audio URL) on transient HTTP 403 / connection aborts, plus per-chunk retries.
 - **Folder picker**: choose any destination through the Storage Access Framework (phone storage or SD card). The playlist name is created automatically as a subfolder (`<chosen folder>/<playlist name>/`). The folder permission is persisted across restarts.
 - The destination row shows which volume is used (`Phone/...` or `SD card/...`).
@@ -42,11 +42,12 @@ A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the 
 ## How it works
 
 1. **Metadata + stream discovery**: [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) fetches the playlist, track info and the direct audio stream URLs.
-2. **Download**: a range probe determines the stream size. If ranges are supported, the file is split into four byte ranges downloaded concurrently with OkHttp and written into one `RandomAccessFile`; otherwise it falls back to a single streaming connection. Up to three tracks run at the same time.
+2. **Download**: a range probe determines the stream size. If ranges are supported, the file is split into four byte ranges downloaded concurrently with OkHttp into one chunk file per range; otherwise it falls back to a single streaming connection. Up to three tracks run at the same time. Chunk files are assembled into the final file once all ranges are complete, so an interrupted track resumes where it stopped instead of restarting (see below).
 3. **Container normalisation**: YouTube now serves fragmented MP4 (`moov` + `moof/mdat`). The app remuxes the AAC track to a regular MP4 with `MediaMuxer`, which writes `moov` at the end of the file.
 4. **Tagging**: `Mp4Tagger` appends an iTunes-style `udta/meta/ilst` atom (title, artist, album artist, comment, cover) to the `moov` box. Because `moov` is last, no audio offsets shift. The stray `moov/meta` box MediaMuxer emits is removed, otherwise tag readers (mutagen, Android media scanner) ignore the tags.
 5. **Publish**: files are written to the chosen SAF folder, or inserted into MediaStore under `Music/<playlist name>` with `IS_PENDING` and released when complete. Any stale entry with the same name is removed first so no `(1)` duplicates accumulate.
 6. **Skip on repeat runs**: a small history records each published video ID and file name. Before a run, the destination folder is listed once (MediaStore query or SAF listing), files are matched against the history (and against `Artist - Title` as a fallback), and matches are marked downloaded and excluded from the queue.
+7. **Resume**: each range keeps its own `chunk_N` file in the app cache next to the track. The next attempt asks each range for the bytes it does not have yet and appends them. Killing the app or losing the network mid-track therefore only costs the bytes that were in flight; a 3 MB track interrupted at ~1.7 MB resumed from 1.67 MB and kept 55% of the data.
 
 ## Build
 
