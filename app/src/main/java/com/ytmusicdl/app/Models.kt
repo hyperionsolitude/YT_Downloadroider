@@ -1,0 +1,43 @@
+package com.ytmusicdl.app
+
+/** A single track shown in the playlist list. */
+data class Track(
+    val videoId: String,
+    val url: String,
+    val title: String,
+    val artist: String,
+    val durationSeconds: Long,
+    val thumbnailUrl: String?
+)
+
+data class PlaylistResult(
+    val name: String,
+    val tracks: List<Track>
+)
+
+/** Fully resolved track data right before download (metadata + direct audio URL). */
+data class ResolvedTrack(
+    val title: String,
+    val artist: String,
+    val audioUrl: String,
+    val extension: String,
+    val thumbnailUrl: String?,
+    val durationSeconds: Long
+)
+
+internal fun cleanArtist(name: String?): String {
+    val n = (name ?: "").trim()
+    return if (n.endsWith(" - Topic", ignoreCase = true)) {
+        n.dropLast(" - Topic".length).trim()
+    } else {
+        n
+    }
+}
+
+internal fun videoIdFromUrl(url: String): String {
+    return when {
+        url.contains("v=") -> url.substringAfter("v=").substringBefore("&")
+        url.contains("youtu.be/") -> url.substringAfter("youtu.be/").substringBefore("?")
+        else -> url.substringAfterLast("/")
+    }
+}

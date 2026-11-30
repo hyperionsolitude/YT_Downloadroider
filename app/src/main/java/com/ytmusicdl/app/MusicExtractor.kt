@@ -1,0 +1,101 @@
+package com.ytmusicdl.app
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Wraps NewPipeExtractor: playlist discovery, per-track metadata and direct audio stream URLs.
+ */
+object MusicExtractor {
+
+    private const val MAX_PAGES = 60
+
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
+        .build()
+
+    @Volatile
+    private var initialized = false
+
+    @Synchronized
+    private fun init() {
+        if (!initialized) {
+            NewPipe.init(OkHttpDownloader(http))
+            initialized = true
+        }
+    }
+
+    /** Loads every page of a YouTube / YouTube Music playlist. */
+    suspend fun fetchPlaylist(url: String): PlaylistResult = withContext(Dispatchers.IO) {
+        init()
+        val service = ServiceList.YouTube
+        val handler = service.playlistLHFactory.fromUrl(url)
+        val extractor = service.getPlaylistExtractor(handler)
+        extractor.fetchPage()
+
+        val info = PlaylistInfo.getInfo(extractor)
+        val tracks = LinkedHashMap<String, Track>()
+        info.relatedItems.forEach { item -> item.toTrack()?.let { tracks[it.videoId] = it } }
+
+        var next: Page? = info.nextPage
+        var pages = 0
+        while (next != null && pages++ < MAX_PAGES) {
+            val page = extractor.getPage(next)
+            page.items.forEach { item -> item.toTrack()?.let { tracks[it.videoId] = it } }
+            next = if (page.hasNextPage()) page.nextPage else null
+        }
+
+        PlaylistResult(info.name?.trim().orEmpty().ifBlank { "Playlist" }, tracks.values.toList())
+    }
+
+    /** Resolves the best progressive audio stream plus the freshest metadata for a track. */
+    suspend fun resolve(musicUrl: String): ResolvedTrack = withContext(Dispatchers.IO) {
+        init()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, musicUrl)
+
+        val audioStreams = info.audioStreams
+        val m4a = audioStreams
+            .filter { it.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true }
+            .maxByOrNull { it.averageBitrate }
+        val chosen = m4a
+            ?: audioStreams.maxByOrNull { it.averageBitrate }
+            ?: throw IOException("No audio stream available for this track")
+
+        val isM4a = chosen.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true
+        val thumbnail = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
+
+        ResolvedTrack(
+            title = info.name?.trim().orEmpty(),
+            artist = cleanArtist(info.uploaderName),
+            audioUrl = chosen.content,
+            extension = if (isM4a) "m4a" else "webm",
+            thumbnailUrl = thumbnail,
+            durationSeconds = info.duration
+        )
+    }
+
+    private fun StreamInfoItem.toTrack(): Track? {
+        val id = videoIdFromUrl(url)
+        if (id.isBlank()) return null
+        val thumb = thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
+        return Track(
+            videoId = id,
+            url = "https://www.youtube.com/watch?v=$id",
+            title = name?.trim().orEmpty(),
+            artist = cleanArtist(uploaderName),
+            durationSeconds = duration,
+            thumbnailUrl = thumb
+        )
+    }
+}
