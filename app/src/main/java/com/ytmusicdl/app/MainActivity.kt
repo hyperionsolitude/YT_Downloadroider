@@ -11,6 +11,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -228,7 +231,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                     it.videoId in state.selected && it.videoId !in state.downloaded
                 }
                 val neededBytes = selectedTracks.sumOf {
-                    DownloadSettings.estimateBytes(it.durationSeconds)
+                    DownloadSettings.estimateBytes(it.durationSeconds, state.downloadMode, state.videoQuality)
                 }
                 val space = DownloadSettings.destinationSpace(context)
                 DownloadBar(
@@ -238,6 +241,10 @@ private fun MainScreen(viewModel: MainViewModel) {
                     totalBytes = space.totalBytes,
                     destination = destination,
                     download = download,
+                    downloadMode = state.downloadMode,
+                    videoQuality = state.videoQuality,
+                    onModeChange = viewModel::setDownloadMode,
+                    onQualityChange = viewModel::setVideoQuality,
                     onDownload = {
                         val count = viewModel.downloadSelected()
                         if (count > 0) {
@@ -617,6 +624,10 @@ private fun DownloadBar(
     totalBytes: Long,
     destination: String,
     download: DownloadService.UiState,
+    downloadMode: DownloadMode,
+    videoQuality: String,
+    onModeChange: (DownloadMode) -> Unit,
+    onQualityChange: (String) -> Unit,
     onDownload: () -> Unit
 ) {
     val enoughSpace = freeBytes <= 0L || neededBytes <= freeBytes
@@ -645,6 +656,46 @@ private fun DownloadBar(
                 )
                 Spacer(Modifier.height(12.dp))
             } else {
+                Text(
+                    text = "Format",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = downloadMode == DownloadMode.AUDIO,
+                        onClick = { onModeChange(DownloadMode.AUDIO) },
+                        label = { Text("Audio only") }
+                    )
+                    FilterChip(
+                        selected = downloadMode == DownloadMode.VIDEO,
+                        onClick = { onModeChange(DownloadMode.VIDEO) },
+                        label = { Text("Video") }
+                    )
+                }
+                if (downloadMode == DownloadMode.VIDEO) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Quality (progressive video+audio)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("best", "720p", "480p", "360p", "240p", "144p").forEach { q ->
+                            FilterChip(
+                                selected = videoQuality == q,
+                                onClick = { onQualityChange(q) },
+                                label = { Text(if (q == "best") "Best" else q) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (selectedCount > 0) {
                         "$selectedCount selected • ~${formatBytes(neededBytes)} needed"

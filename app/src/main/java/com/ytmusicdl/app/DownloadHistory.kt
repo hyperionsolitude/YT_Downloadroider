@@ -17,30 +17,29 @@ object DownloadHistory {
     private const val PREFS = "download_history"
     private const val KEY_ENTRIES = "entries"
 
-    fun record(context: Context, videoId: String, fileName: String) {
+    private data class Entry(val fileName: String, val mode: DownloadMode)
+
+    fun record(context: Context, videoId: String, fileName: String, mode: DownloadMode) {
         if (videoId.isBlank() || fileName.isBlank()) return
         runCatching {
             val entries = readEntries(context)
-            entries[videoId] = fileName
-            val json = JSONObject()
-            entries.forEach { (id, name) -> json.put(id, name) }
-            prefs(context).edit()
-                .putString(KEY_ENTRIES, json.toString())
-                .apply()
+            entries[videoId] = Entry(fileName, mode)
+            writeEntries(context, entries)
         }
     }
 
-    fun fileNameOf(context: Context, videoId: String): String? = readEntries(context)[videoId]
+    fun fileNameOf(context: Context, videoId: String): String? = readEntries(context)[videoId]?.fileName
 
     /**
-     * Video IDs whose files exist in `<destination>/<playlist folder>` right now.
-     * Uses the recorded history first, then falls back to matching `Artist - Title`
-     * so files downloaded before history existed are recognised as well.
+     * Video IDs whose files exist in `<destination>/<playlist folder>` right now
+     * for the requested [mode]. Uses recorded history first, then falls back to
+     * matching `Artist - Title` file names.
      */
     fun existingVideoIds(
         context: Context,
         playlistName: String?,
-        tracks: List<Track> = emptyList()
+        tracks: List<Track> = emptyList(),
+        mode: DownloadMode = DownloadMode.AUDIO
     ): Set<String> {
         val folder = DownloadSettings.playlistFolder(playlistName)
         val presentNames = runCatching { namesInDestination(context, folder) }
@@ -48,8 +47,8 @@ object DownloadHistory {
         if (presentNames.isEmpty()) return emptySet()
 
         val downloaded = mutableSetOf<String>()
-        readEntries(context).forEach { (videoId, fileName) ->
-            if (fileName in presentNames) downloaded += videoId
+        readEntries(context).forEach { (videoId, entry) ->
+            if (entry.mode == mode && entry.fileName in presentNames) downloaded += videoId
         }
 
         if (tracks.isNotEmpty()) {
@@ -57,19 +56,31 @@ object DownloadHistory {
                 if (track.videoId in downloaded) return@forEach
                 val expected = sanitizeFileName("${track.artist} - ${track.title}")
                 val titleOnly = sanitizeFileName(track.title)
-                val match = presentNames.firstOrNull {
-                    val base = it.substringBeforeLast('.', it)
-                    base == expected || base.startsWith("$expected (") ||
-                        (titleOnly.isNotBlank() && (base == titleOnly || base.startsWith("$titleOnly (")))
+                val match = presentNames.firstOrNull { name ->
+                    modeMatchesFile(mode, name) && nameMatches(name, expected, titleOnly)
                 }
                 if (match != null) {
                     downloaded += track.videoId
                     // Persist the real file name so later lookups don't rely on naming.
-                    record(context, track.videoId, match)
+                    record(context, track.videoId, match, mode)
                 }
             }
         }
         return downloaded
+    }
+
+    private fun modeMatchesFile(mode: DownloadMode, fileName: String): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when (mode) {
+            DownloadMode.AUDIO -> ext in setOf("m4a", "mp3", "opus", "ogg", "flac", "wav")
+            DownloadMode.VIDEO -> ext in setOf("mp4", "webm", "mkv")
+        }
+    }
+
+    private fun nameMatches(fileName: String, expected: String, titleOnly: String): Boolean {
+        val base = fileName.substringBeforeLast('.', fileName)
+        return base == expected || base.startsWith("$expected (") ||
+            (titleOnly.isNotBlank() && (base == titleOnly || base.startsWith("$titleOnly (")))
     }
 
     private fun namesInDestination(context: Context, folder: String?): Set<String> {
@@ -100,21 +111,49 @@ object DownloadHistory {
         return names
     }
 
-    private fun readEntries(context: Context): MutableMap<String, String> {
+    private fun readEntries(context: Context): MutableMap<String, Entry> {
         val raw = prefs(context).getString(KEY_ENTRIES, null)
             ?: return mutableMapOf()
         return runCatching {
             val json = JSONObject(raw)
             buildMap {
                 json.keys().forEach { key ->
-                    val value = json.optString(key)
-                    if (value.isNotBlank()) put(key, value)
+                    val value = json.opt(key)
+                    val entry = when (value) {
+                        is String -> if (value.isNotBlank()) Entry(value, guessMode(value)) else null
+                        is JSONObject -> {
+                            val f = value.optString("f")
+                            val m = runCatching { DownloadMode.valueOf(value.optString("m")) }
+                                .getOrDefault(guessMode(f))
+                            if (f.isNotBlank()) Entry(f, m) else null
+                        }
+                        else -> null
+                    }
+                    if (entry != null) put(key, entry)
                 }
             }.toMutableMap()
         }.getOrElse { e ->
             Log.w(TAG, "Failed to parse download history; starting fresh", e)
             mutableMapOf()
         }
+    }
+
+    private fun guessMode(fileName: String): DownloadMode {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return if (ext in setOf("mp4", "mkv")) DownloadMode.VIDEO else DownloadMode.AUDIO
+    }
+
+    private fun writeEntries(context: Context, entries: Map<String, Entry>) {
+        val json = JSONObject()
+        entries.forEach { (id, entry) ->
+            json.put(id, JSONObject().apply {
+                put("f", entry.fileName)
+                put("m", entry.mode.name)
+            })
+        }
+        prefs(context).edit()
+            .putString(KEY_ENTRIES, json.toString())
+            .apply()
     }
 
     private fun prefs(context: Context) =

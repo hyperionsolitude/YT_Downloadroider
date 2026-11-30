@@ -9,6 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -72,6 +76,8 @@ class DownloadService : Service() {
         const val ACTION_START = "com.ytmusicdl.app.action.START_DOWNLOADS"
         const val EXTRA_TRACKS = "extra_tracks"
         const val EXTRA_PLAYLIST_NAME = "extra_playlist_name"
+        const val EXTRA_MODE = "extra_mode"
+        const val EXTRA_VIDEO_QUALITY = "extra_video_quality"
 
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 42
@@ -84,12 +90,20 @@ class DownloadService : Service() {
         private val _state = MutableStateFlow(UiState())
         val state: StateFlow<UiState> = _state.asStateFlow()
 
-        fun start(context: Context, tracks: List<Track>, playlistName: String? = null) {
+        fun start(
+            context: Context,
+            tracks: List<Track>,
+            playlistName: String? = null,
+            mode: DownloadMode = DownloadMode.AUDIO,
+            videoQuality: String? = null
+        ) {
             if (tracks.isEmpty()) return
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TRACKS, encodeTracks(tracks))
                 putExtra(EXTRA_PLAYLIST_NAME, playlistName)
+                putExtra(EXTRA_MODE, mode.name)
+                putExtra(EXTRA_VIDEO_QUALITY, videoQuality)
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -165,6 +179,9 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME)
+        val mode = runCatching { DownloadMode.valueOf(intent.getStringExtra(EXTRA_MODE).orEmpty()) }
+            .getOrDefault(DownloadMode.AUDIO)
+        val videoQuality = intent.getStringExtra(EXTRA_VIDEO_QUALITY)
 
         startForeground(
             NOTIFICATION_ID,
@@ -177,14 +194,19 @@ class DownloadService : Service() {
         )
 
         worker?.cancel()
-        worker = scope.launch { runQueue(tracks, playlistName) }
+        worker = scope.launch { runQueue(tracks, playlistName, mode, videoQuality) }
         return START_NOT_STICKY
     }
 
-    private suspend fun runQueue(tracks: List<Track>, playlistName: String?) {
+    private suspend fun runQueue(
+        tracks: List<Track>,
+        playlistName: String?,
+        mode: DownloadMode,
+        videoQuality: String?
+    ) {
         val playlistIds = tracks.map { it.videoId }.toSet()
         val alreadyDownloaded = runCatching {
-            DownloadHistory.existingVideoIds(this, playlistName, tracks)
+            DownloadHistory.existingVideoIds(this, playlistName, tracks, mode)
         }.getOrDefault(emptySet()).intersect(playlistIds)
 
         val pending = tracks.filter { it.videoId !in alreadyDownloaded }
@@ -222,7 +244,7 @@ class DownloadService : Service() {
                         )
 
                         try {
-                            downloadOne(track, playlistName) { fraction ->
+                            downloadOne(track, playlistName, mode, videoQuality) { fraction ->
                                 setItem(track.videoId, ItemProgress(Status.RUNNING, fraction))
                                 publishNotification(
                                     text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
@@ -302,12 +324,14 @@ class DownloadService : Service() {
     private suspend fun downloadOne(
         track: Track,
         playlistName: String?,
+        mode: DownloadMode,
+        videoQuality: String?,
         onProgress: (Float) -> Unit
     ) {
         var lastError: Throwable? = null
         for (attempt in 0 until MAX_ATTEMPTS) {
             try {
-                downloadAttempt(track, playlistName, onProgress)
+                downloadAttempt(track, playlistName, mode, videoQuality, onProgress)
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -327,37 +351,53 @@ class DownloadService : Service() {
     private suspend fun downloadAttempt(
         track: Track,
         playlistName: String?,
+        mode: DownloadMode,
+        videoQuality: String?,
         onProgress: (Float) -> Unit
     ) {
-        val resolved = MusicExtractor.resolve(track.url)
+        val resolved = MusicExtractor.resolve(track.url, mode, videoQuality)
         val title = resolved.title.ifBlank { track.title }
         val artist = resolved.artist.ifBlank { track.artist }
         val extension = resolved.extension
         val fileName = "${sanitizeFileName("$artist - $title")}.$extension"
         val raw = File(cacheDir, "raw_${track.videoId}.$extension")
+        val rawAudio = File(cacheDir, "raw_audio_${track.videoId}.${if (extension == "webm") "webm" else "m4a"}")
+        val muxed = File(cacheDir, "muxed_${track.videoId}.$extension")
         val tagged = File(cacheDir, "tagged_${track.videoId}.m4a")
 
         try {
-            FileDownloader.download(resolved.audioUrl, raw, onProgress)
-
-            if (extension == "m4a") {
-                val cover = runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
-                    .getOrNull()
-                val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
-                if (taggedOk && tagged.exists()) {
-                    publishFile(tagged, fileName, extension, playlistName)
+            if (resolved.isVideo && resolved.audioUrl != null) {
+                FileDownloader.download(resolved.mediaUrl, raw) { p -> onProgress(p * 0.45f) }
+                FileDownloader.download(resolved.audioUrl, rawAudio) { p -> onProgress(0.45f + p * 0.45f) }
+                val ok = muxVideoAudio(raw, rawAudio, muxed)
+                onProgress(0.95f)
+                if (!ok || !muxed.exists()) throw IOException("Could not mux video and audio streams")
+                publishFile(muxed, fileName, extension, playlistName)
+            } else {
+                FileDownloader.download(resolved.mediaUrl, raw, onProgress)
+                if (resolved.isVideo) {
+                    publishFile(raw, fileName, extension, playlistName)
+                } else if (extension == "m4a") {
+                    val cover = runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
+                        .getOrNull()
+                    val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
+                    if (taggedOk && tagged.exists()) {
+                        publishFile(tagged, fileName, extension, playlistName)
+                    } else {
+                        Log.w(TAG, "Publishing ${track.title} without embedded tags")
+                        publishFile(raw, fileName, extension, playlistName)
+                    }
                 } else {
-                    Log.w(TAG, "Publishing ${track.title} without embedded tags")
+                    Log.w(TAG, "Track ${track.title} only has a WebM stream; saving without tags")
                     publishFile(raw, fileName, extension, playlistName)
                 }
-            } else {
-                Log.w(TAG, "Track ${track.title} only has a WebM stream; saving without tags")
-                publishFile(raw, fileName, extension, playlistName)
             }
 
-            DownloadHistory.record(this, track.videoId, fileName)
+            DownloadHistory.record(this, track.videoId, fileName, mode)
         } finally {
             raw.delete()
+            rawAudio.delete()
+            muxed.delete()
             tagged.delete()
         }
     }
@@ -538,6 +578,74 @@ class DownloadService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIFICATION_ID, notification(text, progress, indeterminate, ongoing))
     }
+
+    /**
+     * Muxes a video-only file and an audio-only file into a single container.
+     * Output format is inferred from [output] extension (.mp4 -> MPEG4, else WebM).
+     */
+    private fun muxVideoAudio(video: File, audio: File, output: File): Boolean = runCatching {
+        val videoExtractor = MediaExtractor()
+        val audioExtractor = MediaExtractor()
+        val format = if (output.extension.equals("webm", ignoreCase = true)) {
+            MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+        } else {
+            MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+        }
+        val muxer = MediaMuxer(output.absolutePath, format)
+        try {
+            videoExtractor.setDataSource(video.absolutePath)
+            audioExtractor.setDataSource(audio.absolutePath)
+
+            val vTrack = (0 until videoExtractor.trackCount).firstOrNull { i ->
+                videoExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: throw IOException("No video track in mux input")
+            val aTrack = (0 until audioExtractor.trackCount).firstOrNull { i ->
+                audioExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: throw IOException("No audio track in mux input")
+
+            videoExtractor.selectTrack(vTrack)
+            audioExtractor.selectTrack(aTrack)
+
+            val videoFormat = videoExtractor.getTrackFormat(vTrack)
+            val audioFormat = audioExtractor.getTrackFormat(aTrack)
+            val outVideo = muxer.addTrack(videoFormat)
+            val outAudio = muxer.addTrack(audioFormat)
+
+            videoFormat.getIntegerOrNull(MediaFormat.KEY_ROTATION)?.let { muxer.setOrientationHint(it) }
+            muxer.start()
+
+            val buffer = java.nio.ByteBuffer.allocateDirect(1024 * 1024)
+            val info = MediaCodec.BufferInfo()
+
+            fun copy(extractor: MediaExtractor, outTrack: Int) {
+                while (true) {
+                    info.offset = 0
+                    info.size = extractor.readSampleData(buffer, 0)
+                    if (info.size < 0) break
+                    info.presentationTimeUs = extractor.sampleTime
+                    info.flags = extractor.sampleFlags
+                    muxer.writeSampleData(outTrack, buffer, info)
+                    if (!extractor.advance()) break
+                }
+            }
+
+            copy(videoExtractor, outVideo)
+            copy(audioExtractor, outAudio)
+            muxer.stop()
+        } finally {
+            runCatching { muxer.release() }
+            runCatching { videoExtractor.release() }
+            runCatching { audioExtractor.release() }
+        }
+        true
+    }.getOrElse { t ->
+        Log.w(TAG, "Could not mux video+audio", t)
+        output.delete()
+        false
+    }
+
+    private fun MediaFormat.getIntegerOrNull(key: String): Int? =
+        if (containsKey(key)) runCatching { getInteger(key) }.getOrNull() else null
 
     private fun notification(
         text: String,

@@ -63,12 +63,61 @@ object MusicExtractor {
         )
     }
 
-    /** Resolves the best progressive audio stream plus the freshest metadata for a track. */
-    suspend fun resolve(musicUrl: String): ResolvedTrack = withContext(Dispatchers.IO) {
+    /** Resolves the best stream for the requested mode/quality plus freshest metadata. */
+    suspend fun resolve(
+        musicUrl: String,
+        mode: DownloadMode = DownloadMode.AUDIO,
+        videoQuality: String? = null
+    ): ResolvedTrack = withContext(Dispatchers.IO) {
         init()
         val info = StreamInfo.getInfo(ServiceList.YouTube, musicUrl)
+        val thumbnail = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
 
-        val audioStreams = info.audioStreams
+        if (mode == DownloadMode.VIDEO) {
+            val videoStreams = info.videoStreams.filter { !it.content.isNullOrBlank() }
+            val progressive = pickVideoStream(videoStreams, videoQuality)
+            if (progressive != null) {
+                val mime = progressive.format?.mimeType.orEmpty()
+                val ext = when {
+                    mime.contains("mp4", ignoreCase = true) -> "mp4"
+                    mime.contains("webm", ignoreCase = true) -> "webm"
+                    else -> "mp4"
+                }
+                return@withContext ResolvedTrack(
+                    title = info.name?.trim().orEmpty(),
+                    artist = cleanArtist(info.uploaderName),
+                    mediaUrl = progressive.content,
+                    extension = ext,
+                    thumbnailUrl = thumbnail,
+                    durationSeconds = info.duration,
+                    isVideo = true
+                )
+            }
+
+            // Fallback: adaptive video-only + audio, muxed locally.
+            val videoOnly = info.videoOnlyStreams.filter { !it.content.isNullOrBlank() }
+            val audio = info.audioStreams.filter { !it.content.isNullOrBlank() }
+            val v = pickVideoStream(videoOnly, videoQuality)
+            val a = pickAudioForMux(audio, v?.format?.mimeType)
+            if (v != null && a != null) {
+                val isMp4 = v.format?.mimeType?.contains("mp4", ignoreCase = true) == true ||
+                    v.format?.mimeType?.contains("mpeg", ignoreCase = true) == true
+                return@withContext ResolvedTrack(
+                    title = info.name?.trim().orEmpty(),
+                    artist = cleanArtist(info.uploaderName),
+                    mediaUrl = v.content,
+                    extension = if (isMp4) "mp4" else "webm",
+                    thumbnailUrl = thumbnail,
+                    durationSeconds = info.duration,
+                    isVideo = true,
+                    audioUrl = a.content
+                )
+            }
+
+            throw IOException("No video stream available for this track")
+        }
+
+        val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
         val m4a = audioStreams
             .filter { it.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true }
             .maxByOrNull { it.averageBitrate }
@@ -77,16 +126,44 @@ object MusicExtractor {
             ?: throw IOException("No audio stream available for this track")
 
         val isM4a = chosen.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true
-        val thumbnail = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
-
         ResolvedTrack(
             title = info.name?.trim().orEmpty(),
             artist = cleanArtist(info.uploaderName),
-            audioUrl = chosen.content,
+            mediaUrl = chosen.content,
             extension = if (isM4a) "m4a" else "webm",
             thumbnailUrl = thumbnail,
             durationSeconds = info.duration
         )
+    }
+
+    private fun pickVideoStream(
+        streams: List<org.schabi.newpipe.extractor.stream.VideoStream>,
+        preferred: String?
+    ): org.schabi.newpipe.extractor.stream.VideoStream? {
+        if (streams.isEmpty()) return null
+        val target = preferred?.takeIf { it.isNotBlank() && !it.equals("best", ignoreCase = true) }
+            ?.replace("p", "", ignoreCase = true)?.trim()?.toIntOrNull()
+        val sorted = streams.sortedByDescending { it.height }
+        if (target == null) return sorted.firstOrNull()
+        val exactOrLower = sorted.filter { it.height <= target }.maxByOrNull { it.height }
+        return exactOrLower ?: sorted.minByOrNull { it.height }
+    }
+
+    private fun pickAudioForMux(
+        streams: List<org.schabi.newpipe.extractor.stream.AudioStream>,
+        videoMime: String?
+    ): org.schabi.newpipe.extractor.stream.AudioStream? {
+        if (streams.isEmpty()) return null
+        val wantMp4 = videoMime?.contains("mp4", ignoreCase = true) == true ||
+            videoMime?.contains("mpeg", ignoreCase = true) == true
+        val preferred = if (wantMp4) {
+            streams.filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
+                .maxByOrNull { it.averageBitrate }
+        } else {
+            streams.filter { it.format?.mimeType?.contains("webm", ignoreCase = true) == true }
+                .maxByOrNull { it.averageBitrate }
+        }
+        return preferred ?: streams.maxByOrNull { it.averageBitrate }
     }
 
     /** Loads a single YouTube video as a one-track result (for podcast-style audio downloads). */
