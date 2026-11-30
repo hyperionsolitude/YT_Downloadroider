@@ -12,6 +12,7 @@ data class Track(
 
 data class PlaylistResult(
     val name: String,
+    val owner: String? = null,
     val tracks: List<Track>
 )
 

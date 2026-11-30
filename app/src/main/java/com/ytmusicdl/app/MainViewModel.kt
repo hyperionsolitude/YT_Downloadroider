@@ -1,6 +1,7 @@
 package com.ytmusicdl.app
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -18,12 +19,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val loading: Boolean = false,
         val error: String? = null,
         val playlistName: String? = null,
+        val playlistOwner: String? = null,
         val tracks: List<Track> = emptyList(),
         val selected: Set<String> = emptySet(),
-        val downloaded: Set<String> = emptySet()
+        val downloaded: Set<String> = emptySet(),
+        val savedPlaylists: List<SavedPlaylist> = emptyList()
     )
 
-    private val _ui = MutableStateFlow(UiState())
+    private val _ui = MutableStateFlow(UiState(savedPlaylists = PlaylistLibrary.load(application)))
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     val download: StateFlow<DownloadService.UiState> = DownloadService.state
@@ -49,6 +52,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         loading = false,
                         playlistName = result.name,
+                        playlistOwner = result.owner,
                         tracks = result.tracks,
                         downloaded = downloaded,
                         selected = result.tracks
@@ -58,6 +62,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         error = if (result.tracks.isEmpty()) "No playable tracks found" else null
                     )
                 }
+
+                // Remember this playlist (with the destination currently in use) so it can be
+                // reopened later from the library page.
+                withContext(Dispatchers.IO) {
+                    val dest = DownloadSettings.currentDestination(getApplication())
+                    PlaylistLibrary.save(
+                        getApplication(),
+                        SavedPlaylist(
+                            url = url,
+                            name = result.name,
+                            owner = result.owner,
+                            treeUri = dest.first,
+                            treeName = dest.second,
+                            savedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(getApplication())) }
+
                 if (autoDownloadFirst > 0 && result.tracks.isNotEmpty()) {
                     val pending = result.tracks
                         .filter { it.videoId !in downloaded }
@@ -77,6 +100,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Opens a previously saved playlist, restoring its destination folder. */
+    fun loadSavedPlaylist(saved: SavedPlaylist) {
+        val app = getApplication<Application>()
+        DownloadSettings.setDestination(app, saved.treeUri?.let { Uri.parse(it) }, saved.treeName)
+        _ui.update { it.copy(url = saved.url) }
+        fetch()
+    }
+
+    fun deleteSavedPlaylist(saved: SavedPlaylist) {
+        val app = getApplication<Application>()
+        PlaylistLibrary.delete(app, saved.url)
+        _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(app)) }
+    }
+
     /** Re-checks the current destination, e.g. after the folder was changed. */
     fun refreshDownloaded() {
         val state = _ui.value
@@ -94,6 +131,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    /** Persists a new destination for an already-saved playlist. */
+    fun updateSavedDestination(url: String, treeUri: String?, treeName: String?) {
+        val app = getApplication<Application>()
+        PlaylistLibrary.updateDestination(app, url, treeUri, treeName)
+        _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(app)) }
     }
 
     fun toggle(videoId: String) {

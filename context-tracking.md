@@ -26,6 +26,7 @@ Android app that downloads audio from a YouTube Music playlist with proper metad
 | Background / screen-off run | completed | FGS + wake lock; 9 tracks finished with home screen shown and screen locked | — |
 | Row alignment for downloaded tracks | completed | leading checkbox stays in a 48 dp box; green check restored in the trailing status slot | — |
 | Resume interrupted tracks | completed | per-range chunk files; force stop at 1.67/3.01 MB, next run resumed from 1,670,689 bytes | — |
+| Saved playlist library | completed | HorizontalPager (main + library); auto-save on fetch; owner/name label; tap re-fetches with restored destination; delete | — |
 | Larger playlist run (all 380) | pending | not attempted (bandwidth/time) | user decision |
 | Release build / signing | pending | only debug APK built | configure signing if distributing |
 
