@@ -54,10 +54,11 @@ object DownloadHistory {
             tracks.forEach { track ->
                 if (track.videoId in downloaded) return@forEach
                 val expected = sanitizeFileName("${track.artist} - ${track.title}")
-                if (expected.isBlank()) return@forEach
+                val titleOnly = sanitizeFileName(track.title)
                 val match = presentNames.firstOrNull {
                     val base = it.substringBeforeLast('.', it)
-                    base == expected || base.startsWith("$expected (")
+                    base == expected || base.startsWith("$expected (") ||
+                        (titleOnly.isNotBlank() && (base == titleOnly || base.startsWith("$titleOnly (")))
                 }
                 if (match != null) {
                     downloaded += track.videoId

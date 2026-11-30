@@ -52,7 +52,7 @@ import kotlin.math.max
  */
 class DownloadService : Service() {
 
-    enum class Status { QUEUED, RUNNING, DONE, FAILED }
+    enum class Status { QUEUED, RUNNING, DONE, FAILED, UNAVAILABLE }
 
     data class ItemProgress(
         val status: Status,
@@ -239,9 +239,16 @@ class DownloadService : Service() {
                             throw e
                         } catch (t: Throwable) {
                             Log.e(TAG, "Failed to download ${track.title}", t)
+                            val unavailable = t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
+                                (t.message?.contains("not available", ignoreCase = true) == true) ||
+                                (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
                             setItem(
                                 track.videoId,
-                                ItemProgress(Status.FAILED, 0f, t.message ?: "Download failed")
+                                ItemProgress(
+                                    if (unavailable) Status.UNAVAILABLE else Status.FAILED,
+                                    0f,
+                                    if (unavailable) "Unavailable on YouTube" else (t.message ?: "Download failed")
+                                )
                             )
                         } finally {
                             active.decrementAndGet()
@@ -262,12 +269,14 @@ class DownloadService : Service() {
         }
 
         val failed = _state.value.items.values.count { it.status == Status.FAILED }
-        val saved = pending.size - failed
+        val unavailable = _state.value.items.values.count { it.status == Status.UNAVAILABLE }
+        val saved = pending.size - failed - unavailable
         _state.update { it.copy(running = false, current = null) }
 
         val parts = buildList {
             if (saved > 0) add("$saved downloaded")
             if (alreadyDownloaded.isNotEmpty()) add("${alreadyDownloaded.size} already present")
+            if (unavailable > 0) add("$unavailable unavailable")
             if (failed > 0) add("$failed failed")
         }
         val summary = parts.joinToString(", ").ifBlank { "Nothing to do" }
@@ -289,7 +298,7 @@ class DownloadService : Service() {
     private fun overallPercent(total: Int): Int {
         if (total <= 0) return 0
         val items = _state.value.items.values
-        val done = items.count { it.status == Status.DONE || it.status == Status.FAILED }
+        val done = items.count { it.status == Status.DONE || it.status == Status.FAILED || it.status == Status.UNAVAILABLE }
         val running = items.filter { it.status == Status.RUNNING }.sumOf { it.progress.toDouble() }
         return (((done + running) / total) * 100).toInt().coerceIn(0, 100)
     }
@@ -309,9 +318,11 @@ class DownloadService : Service() {
             } catch (t: Throwable) {
                 lastError = t
                 Log.w(TAG, "Attempt ${attempt + 1} failed for ${track.title}", t)
-                if (attempt < MAX_ATTEMPTS - 1) {
-                    delay(1_500L * (attempt + 1))
-                }
+                val unavailable = t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
+                    (t.message?.contains("not available", ignoreCase = true) == true) ||
+                    (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
+                if (unavailable || attempt >= MAX_ATTEMPTS - 1) break
+                delay(1_500L * (attempt + 1))
             }
         }
         throw lastError ?: IOException("Download failed")

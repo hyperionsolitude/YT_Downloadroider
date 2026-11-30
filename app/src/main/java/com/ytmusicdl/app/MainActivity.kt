@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -557,11 +558,14 @@ private fun TrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (progress?.status == DownloadService.Status.FAILED) {
+            if (progress?.status == DownloadService.Status.FAILED ||
+                progress?.status == DownloadService.Status.UNAVAILABLE) {
                 Text(
                     text = progress.message ?: "Download failed",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = if (progress?.status == DownloadService.Status.UNAVAILABLE)
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.error,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -586,6 +590,12 @@ private fun TrackRow(
                 Icons.Default.ErrorOutline,
                 contentDescription = "Failed",
                 tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(22.dp)
+            )
+            progress?.status == DownloadService.Status.UNAVAILABLE -> Icon(
+                Icons.Filled.Block,
+                contentDescription = "Unavailable",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp)
             )
             progress?.status == DownloadService.Status.QUEUED -> Text(
