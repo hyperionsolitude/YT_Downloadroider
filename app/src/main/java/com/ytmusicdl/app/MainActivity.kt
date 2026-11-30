@@ -404,6 +404,7 @@ private fun LibraryPage(
     onLoad: (SavedPlaylist) -> Unit,
     onDelete: (SavedPlaylist) -> Unit
 ) {
+    val context = LocalContext.current
     if (saved.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -449,13 +450,13 @@ private fun LibraryPage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        sp.treeName?.let { name ->
-                            Text(
-                                text = "Destination: $name",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Save to: ${DownloadSettings.displayPath(context, sp.name, sp.treeUri?.let { android.net.Uri.parse(it) }, sp.treeName)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     IconButton(onClick = { onDelete(sp) }) {
                         Icon(Icons.Default.Delete, contentDescription = "Remove")
