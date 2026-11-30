@@ -20,6 +20,9 @@ Android app that downloads audio from a YouTube Music playlist with proper metad
 | Retry for 403/aborts | completed | 3 attempts per track with fresh stream URL; per-chunk retries | — |
 | Parallel downloads | completed | 3 tracks at once, 4 range connections per track; 3-track run ~15 s | — |
 | Folder picker + playlist folder | completed | SAF picker persists grant; default `Music/<playlist>`; SAF files also MediaStore-scanned | — |
+| Volume label in destination | completed | path shows `Phone/...` or `SD card/...` (SAF volume or primary) | — |
+| Skip already-downloaded tracks | completed | history (videoId -> file name) + `Artist - Title` filename fallback; green check, unselected, skipped | — |
+| Size estimate vs free space | completed | `N selected • ~X GB needed` + `free of total`; button disabled if it does not fit | — |
 | Larger playlist run (all 380) | pending | not attempted (bandwidth/time) | user decision |
 | Release build / signing | pending | only debug APK built | configure signing if distributing |
 
@@ -33,6 +36,9 @@ Android app that downloads audio from a YouTube Music playlist with proper metad
 7. **Per-connection throttle measurement (desktop curl)** — first single-connection fetch of a track ran at 32 KB/s (87 s), then repeated probes ran at ~4.2 MB/s (~35 Mbps) regardless of 1/2/4/8/16 connections. Conclusion: throttling is intermittent/URL-specific, so chunking is a safety net rather than a universal speedup; parallel tracks are the main win.
 8. **Parallel tracks + 4-way range downloads (on device)** — 3-track queue (2 playable) completed in ~15 s including playlist fetch, files in `Music/yoyoyo1/`. Tags verified with mutagen.
 9. **SAF folder picker** — `ACTION_OPEN_DOCUMENT_TREE` + persisted grant works. Android refuses some roots ("Can't use this folder", e.g. top-level `Download`); choosing a subfolder works. File written through the provider had correct tags; `MediaScannerConnection.scanFile` on the mapped real path added it to MediaStore.
+10. **Repeat-run detection** — after downloading 2 tracks, deleting `download_history.xml` still marked them downloaded via the `Artist - Title` file-name fallback; history is re-recorded on match. Fetch shows `380 tracks • 378 selected • 2 downloaded`, downloaded rows have green checks and disabled checkboxes.
+11. **MediaStore duplicates** — a second download with the same display name produced `(1)` files. Fix: delete any existing entry with the same `RELATIVE_PATH` + `DISPLAY_NAME` before insert.
+12. **Space estimate** — 380 tracks ≈ 1.5 GB using duration × 16 KB/s + 220 KB; device reported 46.8 GB free of 105.5 GB. StatFs works on both primary storage and the SAF-mapped path.
 
 ## Decisions
 - Use NewPipeExtractor (GPLv3) rather than re-implementing InnerTube + signature deciphering.
@@ -41,11 +47,15 @@ Android app that downloads audio from a YouTube Music playlist with proper metad
 - Download: probe range support, then 4 concurrent byte ranges written into one `RandomAccessFile`; fall back to one connection on any problem.
 - Run up to 3 tracks concurrently (`Semaphore`), progress aggregated over the whole queue.
 - Destination: default MediaStore `Music/<playlist>` (indexed, no permission on API 29+); optional SAF tree stored in `SharedPreferences`, with playlist subfolder auto-created. Scan the mapped real path after SAF writes so players see the files.
+- Volume label: `Phone` for `primary:` (or the MediaStore default), `SD card` for a removable SAF volume, `Storage` otherwise.
+- Skip logic: one folder listing per run, matched against a videoId → file-name history, with a `sanitize("Artist - Title")` filename fallback for files from older versions; service re-checks before downloading.
+- Size estimate is duration-based (128 kbps + cover), compared with `StatFs` free bytes; download disabled when the selection exceeds free space.
 - Sequential/incremental remains simple; retries re-resolve stream URLs.
 
 ## Key files
 - `~/Projects/YtMusicDL/app/src/main/java/com/ytmusicdl/app/FileDownloader.kt` — chunked parallel download.
-- `~/Projects/YtMusicDL/app/src/main/java/com/ytmusicdl/app/DownloadSettings.kt` — destination preference + path helpers.
+- `~/Projects/YtMusicDL/app/src/main/java/com/ytmusicdl/app/DownloadSettings.kt` — destination preference, volume label, space.
+- `~/Projects/YtMusicDL/app/src/main/java/com/ytmusicdl/app/DownloadHistory.kt` — downloaded-track detection.
 - `~/Projects/YtMusicDL/app/src/main/java/com/ytmusicdl/app/DownloadService.kt` — parallel queue, retries, publish.
 - `~/Projects/YtMusicDL/app/src/main/java/com/ytmusicdl/app/Mp4Tagger.kt` — remux + tag writer.
 - `~/Projects/YtMusicDL/app/src/main/java/com/ytmusicdl/app/MainActivity.kt` — Compose UI + folder picker.

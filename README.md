@@ -14,6 +14,8 @@ Tested on a Samsung SM-M346B (Galaxy M34, Android 16 / SDK 36) connected over AD
   - `covr` embedded JPEG cover (max 1000 px side)
   - valid AAC audio, verified with `afinfo` and mutagen
 - Unavailable / DRM-protected tracks are marked as failed and skipped.
+- Repeat runs detect tracks that already exist in the destination, show a green check and skip them automatically.
+- The selection bar shows the estimated size of the selected tracks next to the destination volume's free space.
 
 A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the playlist fetch, using 3 parallel track downloads.
 
@@ -24,7 +26,10 @@ A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the 
 - **Parallel downloads**: up to 3 tracks at once, and each track is fetched over 4 HTTP range connections when the server supports it. This works around per-connection throttling and keeps a fast link busy.
 - Background downloads in a foreground service with an overall progress notification and a partial wake lock.
 - Automatic retry (re-resolves the audio URL) on transient HTTP 403 / connection aborts, plus per-chunk retries.
-- **Folder picker**: choose any destination through the Storage Access Framework. The playlist name is created automatically as a subfolder (`<chosen folder>/<playlist name>/`). The folder permission is persisted across restarts.
+- **Folder picker**: choose any destination through the Storage Access Framework (phone storage or SD card). The playlist name is created automatically as a subfolder (`<chosen folder>/<playlist name>/`). The folder permission is persisted across restarts.
+- The destination row shows which volume is used (`Phone/...` or `SD card/...`).
+- **Already-downloaded detection**: files published by the app are recorded, and on the next fetch the destination is checked. Matching tracks get a green check, are unselected and skipped. Tracks downloaded before history existed are matched by their `Artist - Title` file name.
+- **Space check**: the bottom bar estimates the size of the selected tracks (~128 kbps AAC plus cover) and shows it next to the volume's free/total space, e.g. `376 selected • ~1.5 GB needed` / `46.8 GB free of 105.5 GB`. The download button is disabled when the selection does not fit.
 - When the chosen folder is on device storage the files are also handed to MediaStore, so music players and cover views index them.
 - Optional automation hook for ADB:
   ```
@@ -39,7 +44,8 @@ A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the 
 2. **Download**: a range probe determines the stream size. If ranges are supported, the file is split into four byte ranges downloaded concurrently with OkHttp and written into one `RandomAccessFile`; otherwise it falls back to a single streaming connection. Up to three tracks run at the same time.
 3. **Container normalisation**: YouTube now serves fragmented MP4 (`moov` + `moof/mdat`). The app remuxes the AAC track to a regular MP4 with `MediaMuxer`, which writes `moov` at the end of the file.
 4. **Tagging**: `Mp4Tagger` appends an iTunes-style `udta/meta/ilst` atom (title, artist, album artist, comment, cover) to the `moov` box. Because `moov` is last, no audio offsets shift. The stray `moov/meta` box MediaMuxer emits is removed, otherwise tag readers (mutagen, Android media scanner) ignore the tags.
-5. **Publish**: files are written to the chosen SAF folder, or inserted into MediaStore under `Music/<playlist name>` with `IS_PENDING` and released when complete.
+5. **Publish**: files are written to the chosen SAF folder, or inserted into MediaStore under `Music/<playlist name>` with `IS_PENDING` and released when complete. Any stale entry with the same name is removed first so no `(1)` duplicates accumulate.
+6. **Skip on repeat runs**: a small history records each published video ID and file name. Before a run, the destination folder is listed once (MediaStore query or SAF listing), files are matched against the history (and against `Artist - Title` as a fallback), and matches are marked downloaded and excluded from the queue.
 
 ## Build
 
@@ -71,6 +77,7 @@ app/src/main/java/com/ytmusicdl/app/
   OkHttpDownloader.kt  NewPipe downloader implementation
   FileDownloader.kt    Parallel range download with single-stream fallback
   DownloadService.kt   Foreground service, parallel queue, publishing
-  DownloadSettings.kt  Destination folder preference (SAF / MediaStore)
+  DownloadSettings.kt  Destination folder preference, volume label, space
+  DownloadHistory.kt   Downloaded-track detection and skip logic
   Mp4Tagger.kt         MediaMuxer remux + MP4 metadata writer
 ```

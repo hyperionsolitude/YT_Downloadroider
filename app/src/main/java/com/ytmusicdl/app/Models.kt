@@ -41,3 +41,14 @@ internal fun videoIdFromUrl(url: String): String {
         else -> url.substringAfterLast("/")
     }
 }
+
+/** Filesystem-safe track file name (without extension). */
+internal fun sanitizeFileName(name: String): String {
+    val cleaned = name
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .trim('.')
+    val limited = if (cleaned.length > 120) cleaned.take(120).trim() else cleaned
+    return limited.ifBlank { "track" }
+}

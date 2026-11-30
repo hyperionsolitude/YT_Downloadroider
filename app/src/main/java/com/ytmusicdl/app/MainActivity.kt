@@ -146,11 +146,19 @@ private fun MainScreen(viewModel: MainViewModel) {
             DownloadSettings.setDestination(context, uri, name)
             destination = DownloadSettings.displayPath(context, state.playlistName)
             customDestination = true
+            viewModel.refreshDownloaded()
         }
     }
 
     LaunchedEffect(state.playlistName) {
         destination = DownloadSettings.displayPath(context, state.playlistName)
+    }
+
+    // After a run finishes, re-check the folder so finished tracks become "downloaded".
+    var wasRunning by remember { mutableStateOf(false) }
+    LaunchedEffect(download.running) {
+        if (wasRunning && !download.running) viewModel.refreshDownloaded()
+        wasRunning = download.running
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -182,8 +190,19 @@ private fun MainScreen(viewModel: MainViewModel) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (state.tracks.isNotEmpty()) {
+                val selectedTracks = state.tracks.filter {
+                    it.videoId in state.selected && it.videoId !in state.downloaded
+                }
+                val neededBytes = selectedTracks.sumOf {
+                    DownloadSettings.estimateBytes(it.durationSeconds)
+                }
+                val space = DownloadSettings.destinationSpace(context)
                 DownloadBar(
-                    selectedCount = state.selected.size,
+                    selectedCount = selectedTracks.size,
+                    neededBytes = neededBytes,
+                    freeBytes = space.freeBytes,
+                    totalBytes = space.totalBytes,
+                    destination = destination,
                     download = download,
                     onDownload = {
                         val count = viewModel.downloadSelected()
@@ -255,6 +274,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         DownloadSettings.setDestination(context, null, null)
                         destination = DownloadSettings.displayPath(context, state.playlistName)
                         customDestination = false
+                        viewModel.refreshDownloaded()
                     }
                 )
             }
@@ -274,16 +294,24 @@ private fun MainScreen(viewModel: MainViewModel) {
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${state.tracks.size} tracks • ${state.selected.size} selected",
+                            text = buildString {
+                                append("${state.tracks.size} tracks • ${state.selected.size} selected")
+                                if (state.downloaded.isNotEmpty()) {
+                                    append(" • ${state.downloaded.size} downloaded")
+                                }
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    val selectable = state.tracks.count { it.videoId !in state.downloaded }
                     TextButton(onClick = {
-                        viewModel.selectAll(state.selected.size != state.tracks.size)
+                        viewModel.selectAll(
+                            state.selected.size != selectable || selectable == 0
+                        )
                     }) {
                         Text(
-                            if (state.selected.size == state.tracks.size && state.tracks.isNotEmpty()) {
+                            if (state.selected.size == selectable && selectable > 0) {
                                 "Clear"
                             } else {
                                 "Select all"
@@ -310,6 +338,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         TrackRow(
                             track = track,
                             selected = track.videoId in state.selected,
+                            downloaded = track.videoId in state.downloaded,
                             progress = download.items[track.videoId],
                             onToggle = { viewModel.toggle(track.videoId) }
                         )
@@ -355,17 +384,22 @@ private fun DestinationRow(
 private fun TrackRow(
     track: Track,
     selected: Boolean,
+    downloaded: Boolean,
     progress: DownloadService.ItemProgress?,
     onToggle: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .clickable(enabled = !downloaded, onClick = onToggle)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = selected, onCheckedChange = { onToggle() })
+        Checkbox(
+            checked = selected,
+            onCheckedChange = if (downloaded) null else { { onToggle() } },
+            enabled = !downloaded
+        )
 
         AsyncImage(
             model = track.thumbnailUrl,
@@ -405,30 +439,30 @@ private fun TrackRow(
 
         Spacer(Modifier.width(8.dp))
 
-        when (progress?.status) {
-            DownloadService.Status.RUNNING -> CircularProgressIndicator(
+        when {
+            progress?.status == DownloadService.Status.RUNNING -> CircularProgressIndicator(
                 progress = { progress.progress },
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(22.dp)
             )
-            DownloadService.Status.DONE -> Icon(
+            progress?.status == DownloadService.Status.DONE || (progress == null && downloaded) -> Icon(
                 Icons.Default.CheckCircle,
                 contentDescription = "Downloaded",
                 tint = Color(0xFF2E7D32),
                 modifier = Modifier.size(22.dp)
             )
-            DownloadService.Status.FAILED -> Icon(
+            progress?.status == DownloadService.Status.FAILED -> Icon(
                 Icons.Default.ErrorOutline,
                 contentDescription = "Failed",
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(22.dp)
             )
-            DownloadService.Status.QUEUED -> Text(
+            progress?.status == DownloadService.Status.QUEUED -> Text(
                 text = "Queued",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            null -> Unit
+            else -> Unit
         }
     }
 }
@@ -436,9 +470,15 @@ private fun TrackRow(
 @Composable
 private fun DownloadBar(
     selectedCount: Int,
+    neededBytes: Long,
+    freeBytes: Long,
+    totalBytes: Long,
+    destination: String,
     download: DownloadService.UiState,
     onDownload: () -> Unit
 ) {
+    val enoughSpace = freeBytes <= 0L || neededBytes <= freeBytes
+
     Surface(tonalElevation = 3.dp) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             if (download.running) {
@@ -462,12 +502,44 @@ private fun DownloadBar(
                     }
                 )
                 Spacer(Modifier.height(12.dp))
+            } else {
+                Text(
+                    text = if (selectedCount > 0) {
+                        "$selectedCount selected • ~${formatBytes(neededBytes)} needed"
+                    } else {
+                        "Nothing selected"
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = buildString {
+                        append(destination)
+                        if (totalBytes > 0) {
+                            append(" • ")
+                            append(formatBytes(freeBytes))
+                            append(" free of ")
+                            append(formatBytes(totalBytes))
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!enoughSpace) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Not enough free space for the selected tracks",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
                     onClick = onDownload,
-                    enabled = selectedCount > 0 && !download.running,
+                    enabled = selectedCount > 0 && !download.running && enoughSpace,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null)
@@ -476,6 +548,18 @@ private fun DownloadBar(
                 }
             }
         }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "0 MB"
+    val kb = 1024.0
+    val mb = kb * 1024
+    val gb = mb * 1024
+    return when {
+        bytes >= gb -> String.format(Locale.US, "%.1f GB", bytes / gb)
+        bytes >= mb -> String.format(Locale.US, "%.1f MB", bytes / mb)
+        else -> String.format(Locale.US, "%.0f KB", bytes / kb)
     }
 }
 
