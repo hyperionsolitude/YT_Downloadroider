@@ -82,9 +82,14 @@ object DownloadSettings {
 
     /** Human readable destination shown in the UI and notifications. */
     fun displayPath(context: Context, playlistName: String?): String {
+        return displayPath(context, playlistName, treeUri(context), folderName(context))
+    }
+
+    /** Same as above but for an explicit destination, e.g. a saved playlist's. */
+    fun displayPath(context: Context, playlistName: String?, treeUri: Uri?, treeName: String?): String {
         val folder = playlistFolder(playlistName)
-        val root = folderName(context)?.takeIf { it.isNotBlank() } ?: DEFAULT_ROOT
-        return "${volumeLabel(context)}/$root/$folder"
+        val root = treeName?.takeIf { it.isNotBlank() } ?: DEFAULT_ROOT
+        return "${volumeLabel(context, treeUri)}/$root/$folder"
     }
 
     /**
