@@ -23,6 +23,8 @@ Android app that downloads audio from a YouTube Music playlist with proper metad
 | Volume label in destination | completed | path shows `Phone/...` or `SD card/...` (SAF volume or primary) | — |
 | Skip already-downloaded tracks | completed | history (videoId -> file name) + `Artist - Title` filename fallback; green check, unselected, skipped | — |
 | Size estimate vs free space | completed | `N selected • ~X GB needed` + `free of total`; button disabled if it does not fit | — |
+| Background / screen-off run | completed | FGS + wake lock; 9 tracks finished with home screen shown and screen locked | — |
+| Row alignment for downloaded tracks | completed | downloaded rows use the same checkbox glyph (green, checked, disabled) as selected rows | — |
 | Larger playlist run (all 380) | pending | not attempted (bandwidth/time) | user decision |
 | Release build / signing | pending | only debug APK built | configure signing if distributing |
 
@@ -39,6 +41,8 @@ Android app that downloads audio from a YouTube Music playlist with proper metad
 10. **Repeat-run detection** — after downloading 2 tracks, deleting `download_history.xml` still marked them downloaded via the `Artist - Title` file-name fallback; history is re-recorded on match. Fetch shows `380 tracks • 378 selected • 2 downloaded`, downloaded rows have green checks and disabled checkboxes.
 11. **MediaStore duplicates** — a second download with the same display name produced `(1)` files. Fix: delete any existing entry with the same `RELATIVE_PATH` + `DISPLAY_NAME` before insert.
 12. **Space estimate** — 380 tracks ≈ 1.5 GB using duration × 16 KB/s + 220 KB; device reported 46.8 GB free of 105.5 GB. StatFs works on both primary storage and the SAF-mapped path.
+13. **Background / screen-off download** — start with `autodownload 8`, immediately press HOME and POWER. Service was foreground (`isForeground=true`) throughout; 9 `.m4a` files completed in ~26 s with the screen locked. A separate run started the service only after HOME (playlist fetch still in progress) and also completed.
+14. **Row alignment** — uiautomator showed identical checkbox bounds for all rows; the visual offset came from the empty outline of unchecked boxes vs the filled selected boxes. Downloaded rows now render the same checkbox glyph, checked + disabled + green, so every row aligns.
 
 ## Decisions
 - Use NewPipeExtractor (GPLv3) rather than re-implementing InnerTube + signature deciphering.
