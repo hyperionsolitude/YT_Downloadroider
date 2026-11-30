@@ -69,9 +69,10 @@ object DownloadSettings {
         return if (removable == true) SD_CARD else "Storage"
     }
 
-    /** Directory name derived from the playlist title. */
-    fun playlistFolder(playlistName: String?): String {
-        val cleaned = (playlistName ?: "")
+    /** Directory name derived from the playlist title. Null means save directly in destination. */
+    fun playlistFolder(playlistName: String?): String? {
+        if (playlistName == null) return null
+        val cleaned = playlistName
             .replace(Regex("[\\\\/:*?\"<>|]"), "_")
             .replace(Regex("\\s+"), " ")
             .trim()
@@ -89,7 +90,7 @@ object DownloadSettings {
     fun displayPath(context: Context, playlistName: String?, treeUri: Uri?, treeName: String?): String {
         val folder = playlistFolder(playlistName)
         val root = treeName?.takeIf { it.isNotBlank() } ?: DEFAULT_ROOT
-        return "${volumeLabel(context, treeUri)}/$root/$folder"
+        return if (folder == null) "${volumeLabel(context, treeUri)}/$root" else "${volumeLabel(context, treeUri)}/$root/$folder"
     }
 
     /**

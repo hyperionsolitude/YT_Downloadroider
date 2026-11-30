@@ -20,6 +20,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val error: String? = null,
         val playlistName: String? = null,
         val playlistOwner: String? = null,
+        val downloadFolder: String? = null,
         val tracks: List<Track> = emptyList(),
         val selected: Set<String> = emptySet(),
         val downloaded: Set<String> = emptySet(),
@@ -42,10 +43,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _ui.update { it.copy(loading = true, error = null) }
             try {
-                val result = MusicExtractor.fetchPlaylist(url)
+                val result = if (MusicExtractor.isPlaylistUrl(url)) {
+                    MusicExtractor.fetchPlaylist(url)
+                } else {
+                    MusicExtractor.fetchVideo(url)
+                }
                 val downloaded = withContext(Dispatchers.IO) {
                     runCatching {
-                        DownloadHistory.existingVideoIds(getApplication(), result.name, result.tracks)
+                        DownloadHistory.existingVideoIds(getApplication(), result.folderName, result.tracks)
                     }.getOrDefault(emptySet())
                 }
                 _ui.update {
@@ -53,6 +58,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         loading = false,
                         playlistName = result.name,
                         playlistOwner = result.owner,
+                        downloadFolder = result.folderName,
                         tracks = result.tracks,
                         downloaded = downloaded,
                         selected = result.tracks
@@ -86,14 +92,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         .filter { it.videoId !in downloaded }
                         .take(autoDownloadFirst)
                     if (pending.isNotEmpty()) {
-                        DownloadService.start(getApplication(), pending, result.name)
+                        DownloadService.start(getApplication(), pending, result.folderName)
                     }
                 }
             } catch (t: Throwable) {
                 _ui.update {
                     it.copy(
                         loading = false,
-                        error = t.message ?: "Could not load the playlist"
+                        error = t.message ?: "Could not load the link"
                     )
                 }
             }
@@ -117,11 +123,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Re-checks the current destination, e.g. after the folder was changed. */
     fun refreshDownloaded() {
         val state = _ui.value
-        val name = state.playlistName ?: return
+        if (state.playlistName == null) return
         viewModelScope.launch {
             val downloaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    DownloadHistory.existingVideoIds(getApplication(), name, state.tracks)
+                    DownloadHistory.existingVideoIds(getApplication(), state.downloadFolder, state.tracks)
                 }.getOrDefault(emptySet())
             }
             _ui.update {
@@ -170,7 +176,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.videoId in state.selected && it.videoId !in state.downloaded
         }
         if (picked.isNotEmpty()) {
-            DownloadService.start(getApplication(), picked, state.playlistName)
+            DownloadService.start(getApplication(), picked, state.downloadFolder)
         }
         return picked.size
     }

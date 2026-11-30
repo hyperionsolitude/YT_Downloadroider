@@ -89,6 +89,35 @@ object MusicExtractor {
         )
     }
 
+    /** Loads a single YouTube video as a one-track result (for podcast-style audio downloads). */
+    suspend fun fetchVideo(url: String): PlaylistResult = withContext(Dispatchers.IO) {
+        init()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+        val id = videoIdFromUrl(info.url?.takeIf { it.isNotBlank() } ?: url)
+        val thumb = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
+        val channel = cleanArtist(info.uploaderName).ifBlank { "Unknown channel" }
+        val track = Track(
+            videoId = id,
+            url = "https://www.youtube.com/watch?v=$id",
+            title = info.name?.trim().orEmpty().ifBlank { "Untitled" },
+            artist = channel,
+            durationSeconds = info.duration,
+            thumbnailUrl = thumb
+        )
+        PlaylistResult(
+            name = channel,
+            owner = channel,
+            tracks = listOf(track),
+            folderName = null
+        )
+    }
+
+    fun isPlaylistUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("list=") ||
+            lower.contains("/playlist")
+    }
+
     private fun StreamInfoItem.toTrack(): Track? {
         val id = videoIdFromUrl(url)
         if (id.isBlank()) return null
