@@ -49,7 +49,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (autoDownloadFirst > 0 && result.tracks.isNotEmpty()) {
                     DownloadService.start(
                         getApplication(),
-                        result.tracks.take(autoDownloadFirst)
+                        result.tracks.take(autoDownloadFirst),
+                        result.name
                     )
                 }
             } catch (t: Throwable) {
@@ -86,7 +87,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _ui.value
         val picked = state.tracks.filter { it.videoId in state.selected }
         if (picked.isNotEmpty()) {
-            DownloadService.start(getApplication(), picked)
+            DownloadService.start(getApplication(), picked, state.playlistName)
         }
         return picked.size
     }
