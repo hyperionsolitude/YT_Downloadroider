@@ -37,12 +37,17 @@
 | QA/static analysis in CI | Done | Android lint debug/release clean, ktlint, detekt, QA report artifacts; GitHub Actions updated to Node 24-compatible versions. |
 | Gradle/AGP upgrade | Done | Upgraded wrapper 8.13->8.14.8->9.9.3; migrated AGP 8.13.2->9.5.0 with AGP 9 built-in Kotlin (removed `org.jetbrains.kotlin.android`). Full QA build and device smoke tests passed. |
 | Unit tests baseline | Done | Added JUnit 4 test setup and `ModelsTest` covering `sanitizeFileName`, `playlistFolder`, `canonicalName`, and `videoIdFromUrl`. |
+| Orientation refetch fix | Done | Guarded `MainActivity` playlist intent hook with `savedInstanceState == null` to avoid unnecessary refetch on config changes. |
+| Cross-mode checkmark/permission fix | Done | Tagged `DownloadService` progress with `DownloadMode` and filtered UI progress by current mode; added `READ_MEDIA_AUDIO/VIDEO` and `READ_EXTERNAL_STORAGE` (max 32) for MediaStore existing-file detection. |
+| HarmonyOS smoke test | Done | Verified on HUAWEI DBY-W09 (HarmonyOS 3.0 / EMUI 13, Android 12 SDK 31): playlist fetch, single audio download/tagging, single 144p video download, orientation no-refetch, and cross-mode checkmark behavior passed. |
 
 ## Experiments / Findings
 - **Unplayable YouTube tracks:** Some tracks return `UNPLAYABLE` with no audio streams across clients; treated as unavailable, not app failure.
 - **Auto-dubbed audio:** YouTube can expose multiple audio languages with same bitrate; selecting by bitrate alone picked dubbed audio. Fix: prefer `audioTrackType == ORIGINAL`, then bitrate.
 - **Connection resets / slow downloads:** Chunked failures previously discarded parts and fell back to single from-zero; single path had no resume. Fix: keep `.parts` for retry resume, add Range resume/retry in single path, download adaptive video+audio in parallel.
 - **Download recognition mismatch:** Filename/history mismatches can leave files on disk unrecognized. Title-only fallback and history reconciliation help; verify destination scan carefully after history changes.
+- **Cross-mode progress bleed:** `DownloadService` progress was keyed by `videoId` only; DONE state from one mode could show as downloaded in another. Fix: include `DownloadMode` in `ItemProgress` and filter by current mode in UI.
+- **MediaStore scan permissions:** On scoped storage (API 29+), existing-file detection needs read media permissions; missing `READ_EXTERNAL_STORAGE`/`READ_MEDIA_*` caused empty MediaStore scans. SAF/DocumentFile detection unaffected.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
