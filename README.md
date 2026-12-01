@@ -54,10 +54,28 @@ A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the 
 
 ## Build
 
-Requirements: JDK 17, Android SDK with platform 36 + build-tools 36.
+### Requirements
+
+- JDK 17
+- Android SDK with **platform 36** and **build-tools 36.0.0** (or compatible 36.x)
+- `ANDROID_HOME` or `ANDROID_SDK_ROOT` set to your SDK path (or `local.properties` with `sdk.dir=...`)
+
+### Quick build (script)
 
 ```bash
-export ANDROID_HOME=$HOME/Library/Android/sdk
+./build_apk.sh
+```
+
+The script checks for Java/Android SDK, runs `./gradlew assembleDebug`, and prints the APK path:
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Manual build
+
+```bash
+export ANDROID_HOME=$HOME/Library/Android/sdk   # adjust for your system
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
