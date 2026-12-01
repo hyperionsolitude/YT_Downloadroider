@@ -367,8 +367,26 @@ class DownloadService : Service() {
 
         try {
             if (resolved.isVideo && resolved.audioUrl != null) {
-                FileDownloader.download(resolved.mediaUrl, raw) { p -> onProgress(p * 0.45f) }
-                FileDownloader.download(resolved.audioUrl, rawAudio) { p -> onProgress(0.45f + p * 0.45f) }
+                val vProgress = AtomicInteger(0)
+                val aProgress = AtomicInteger(0)
+                fun report() {
+                    val p = (vProgress.get() + aProgress.get()) / 200f * 0.9f
+                    onProgress(p.coerceIn(0f, 0.9f))
+                }
+                coroutineScope {
+                    val v = async(Dispatchers.IO) {
+                        FileDownloader.download(resolved.mediaUrl, raw) { p ->
+                            vProgress.set((p * 100).toInt().coerceIn(0, 100)); report()
+                        }
+                    }
+                    val a = async(Dispatchers.IO) {
+                        FileDownloader.download(resolved.audioUrl, rawAudio) { p ->
+                            aProgress.set((p * 100).toInt().coerceIn(0, 100)); report()
+                        }
+                    }
+                    v.await()
+                    a.await()
+                }
                 val ok = muxVideoAudio(raw, rawAudio, muxed)
                 onProgress(0.95f)
                 if (!ok || !muxed.exists()) throw IOException("Could not mux video and audio streams")

@@ -118,12 +118,12 @@ object MusicExtractor {
         }
 
         val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
-        val m4a = audioStreams
-            .filter { it.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true }
-            .maxByOrNull { it.averageBitrate }
-        val chosen = m4a
-            ?: audioStreams.maxByOrNull { it.averageBitrate }
-            ?: throw IOException("No audio stream available for this track")
+        val m4a = audioStreams.filter { it.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true }
+        val pool = m4a.ifEmpty { audioStreams }
+        val chosen = pool.maxWithOrNull(
+            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { isOriginalAudio(it) }
+                .thenBy { it.averageBitrate }
+        ) ?: throw IOException("No audio stream available for this track")
 
         val isM4a = chosen.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true
         ResolvedTrack(
@@ -156,14 +156,27 @@ object MusicExtractor {
         if (streams.isEmpty()) return null
         val wantMp4 = videoMime?.contains("mp4", ignoreCase = true) == true ||
             videoMime?.contains("mpeg", ignoreCase = true) == true
-        val preferred = if (wantMp4) {
+        val compatible = if (wantMp4) {
             streams.filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
-                .maxByOrNull { it.averageBitrate }
         } else {
             streams.filter { it.format?.mimeType?.contains("webm", ignoreCase = true) == true }
-                .maxByOrNull { it.averageBitrate }
         }
-        return preferred ?: streams.maxByOrNull { it.averageBitrate }
+        val pool = compatible.ifEmpty { streams }
+        return pool.maxWithOrNull(
+            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { isOriginalAudio(it) }
+                .thenBy { it.averageBitrate }
+        )
+    }
+
+    private fun isOriginalAudio(stream: org.schabi.newpipe.extractor.stream.AudioStream): Int {
+        val type = runCatching { stream.audioTrackType?.name }.getOrNull()
+        return when (type) {
+            "ORIGINAL" -> 2
+            "DESCRIPTIVE" -> 0
+            "DUBBED" -> 0
+            null -> 1 // unknown - prefer over dubbed
+            else -> 1
+        }
     }
 
     /** Loads a single YouTube video as a one-track result (for podcast-style audio downloads). */

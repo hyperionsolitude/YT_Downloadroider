@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -31,29 +32,28 @@ object FileDownloader {
     private const val MIN_SIZE_FOR_CHUNKING = 512 * 1024L
     private const val MIN_CHUNK_SIZE = 256 * 1024L
     private const val MAX_CHUNK_ATTEMPTS = 3
+    private const val MAX_SINGLE_ATTEMPTS = 3
     private const val BUFFER_SIZE = 64 * 1024
 
     private data class Chunk(val index: Int, val start: Long, val end: Long) {
         val length: Long get() = end - start + 1
     }
 
-    suspend fun download(url: String, destination: File, onProgress: (Float) -> Unit) {
+    suspend fun download(url: String, destination: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         val total = probeLength(url)
         if (total >= MIN_SIZE_FOR_CHUNKING) {
-            val succeeded = try {
+            try {
                 downloadChunked(url, destination, total, onProgress)
-                true
+                return@withContext
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                Log.w(TAG, "Chunked download failed, falling back to one connection", t)
-                discardParts(destination)
-                destination.delete()
-                false
+                // Keep .parts on disk so the next track attempt can resume.
+                Log.w(TAG, "Chunked download failed; keeping parts for resume", t)
+                throw t
             }
-            if (succeeded) return
         }
-        downloadSingle(url, destination, onProgress)
+        downloadSingle(url, destination, total.coerceAtLeast(-1L), onProgress)
     }
 
     /** Returns the total stream size if the server honours range requests, otherwise -1. */
@@ -210,51 +210,109 @@ object FileDownloader {
         }
     }
 
-    private fun downloadSingle(url: String, destination: File, onProgress: (Float) -> Unit) {
-        // Ranges are not available here, so a partial file cannot be resumed; still write to a
-        // temp file so an interrupted run does not leave a half track behind.
+    private fun downloadSingle(
+        url: String,
+        destination: File,
+        expectedTotal: Long,
+        onProgress: (Float) -> Unit
+    ) {
+        // Keep partial data so transient resets can resume if the server supports ranges.
         val temp = File(destination.parentFile, "${destination.name}.single")
-        try {
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .build()
+        var knownTotal = expectedTotal.takeIf { it > 0 } ?: -1L
+        var attempt = 0
+        while (true) {
+            var writtenThisAttempt = 0L
+            try {
+                val have = temp.length().coerceAtLeast(0L)
+                val canResume = have > 0 && knownTotal > 0 && have < knownTotal
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", USER_AGENT)
+                    .apply {
+                        if (canResume) header("Range", "bytes=$have-${knownTotal - 1}")
+                    }
+                    .build()
 
-            MusicExtractor.http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code} for audio stream")
-                val body = response.body ?: throw IOException("Empty audio response")
-                val total = body.contentLength()
+                MusicExtractor.http.newCall(request).execute().use { response ->
+                    val resumeAccepted = canResume && response.code == 206
+                    if (!(response.isSuccessful || response.code == 206)) {
+                        throw IOException("HTTP ${response.code} for audio stream")
+                    }
+                    val body = response.body ?: throw IOException("Empty audio response")
 
-                body.byteStream().use { input ->
-                    temp.outputStream().use { output ->
-                        val buffer = ByteArray(BUFFER_SIZE)
-                        var written = 0L
-                        var lastPercent = -1
+                    if (canResume && response.code == 200) {
+                        // Server ignored Range; restart from scratch.
+                        temp.delete()
+                    }
 
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            written += read
-                            if (total > 0) {
-                                val percent = (written * 100 / total).toInt()
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+                    val total = when {
+                        response.code == 206 -> {
+                            response.header("Content-Range")
+                                ?.substringAfterLast('/')
+                                ?.trim()
+                                ?.toLongOrNull()
+                                ?.takeIf { it > 0 }
+                                ?: knownTotal
+                        }
+                        body.contentLength() > 0 -> body.contentLength()
+                        else -> knownTotal
+                    }
+                    if (total > 0) knownTotal = total
+
+                    val append = resumeAccepted
+                    val startOffset = if (append) temp.length().coerceAtLeast(0L) else 0L
+                    if (!append) temp.delete()
+                    val outputModeAppend = append && temp.exists()
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(temp, outputModeAppend).use { output ->
+                            val buffer = ByteArray(BUFFER_SIZE)
+                            var written = startOffset
+                            var lastPercent = -1
+                            if (knownTotal > 0 && written > 0) {
+                                onProgress((written.toFloat() / knownTotal).coerceIn(0f, 1f))
+                            }
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                written += read
+                                writtenThisAttempt += read
+                                if (knownTotal > 0) {
+                                    val percent = (written * 100 / knownTotal).toInt()
+                                    if (percent != lastPercent) {
+                                        lastPercent = percent
+                                        onProgress((written.toFloat() / knownTotal).coerceIn(0f, 1f))
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            destination.delete()
-            if (!temp.renameTo(destination)) {
-                throw IOException("Could not move the finished download into place")
+                if (knownTotal > 0 && temp.length() != knownTotal) {
+                    throw IOException("Incomplete download: ${temp.length()} of $knownTotal bytes")
+                }
+
+                destination.delete()
+                if (!temp.renameTo(destination)) {
+                    temp.copyTo(destination, overwrite = true)
+                    temp.delete()
+                }
+                onProgress(1f)
+                return
+            } catch (t: Throwable) {
+                if (t is CancellationException) {
+                    temp.delete()
+                    throw t
+                }
+                if (++attempt >= MAX_SINGLE_ATTEMPTS) {
+                    temp.delete()
+                    throw t
+                }
+                Log.w(TAG, "Single download attempt $attempt failed at ${temp.length()} bytes, retrying", t)
+                Thread.sleep(750L * attempt)
             }
-        } catch (t: Throwable) {
-            temp.delete()
-            throw t
         }
     }
 
