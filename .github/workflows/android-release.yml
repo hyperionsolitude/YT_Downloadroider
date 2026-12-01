@@ -24,6 +24,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -75,11 +78,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           SHORT_SHA="$(git rev-parse --short HEAD)"
           TAG="build-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
           NAME="Build ${GITHUB_RUN_NUMBER} (${SHORT_SHA})"
           APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          PREV_TAG="$(git tag --list 'build-*' --sort=-creatordate | head -n 1 || true)"
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="${PREV_TAG}..HEAD"
+            COMMITS="$(git log --pretty=format:'- %s (%h)' "$RANGE" || true)"
+          else
+            RANGE="initial"
+            COMMITS="$(git log --pretty=format:'- %s (%h)' -n 20 || true)"
+          fi
+          if [ -z "$COMMITS" ]; then
+            COMMITS="- No new commits detected."
+          fi
+
+          {
+            echo "Automated APK build for commit \`${GITHUB_SHA}\` on \`${GITHUB_REF_NAME}\`."
+            echo
+            if [ -n "$PREV_TAG" ]; then
+              echo "## Changes since ${PREV_TAG}"
+            else
+              echo "## Included commits"
+            fi
+            echo
+            echo "$COMMITS"
+          } > release-notes.md
+
           gh release create "$TAG" "$APK" \
             --title "$NAME" \
-            --notes "Automated APK build for commit ${GITHUB_SHA} on ${GITHUB_REF_NAME}." \
+            --notes-file release-notes.md \
             --target "${GITHUB_SHA}"
