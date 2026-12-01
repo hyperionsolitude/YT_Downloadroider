@@ -61,6 +61,7 @@ class DownloadService : Service() {
         val status: Status,
         val progress: Float = 0f,
         val message: String? = null,
+        val mode: DownloadMode = DownloadMode.AUDIO,
     )
 
     data class UiState(
@@ -226,9 +227,9 @@ class DownloadService : Service() {
                     tracks.associate {
                         it.videoId to
                             if (it.videoId in alreadyDownloaded) {
-                                ItemProgress(Status.DONE, 1f)
+                                ItemProgress(Status.DONE, 1f, mode = mode)
                             } else {
-                                ItemProgress(Status.QUEUED)
+                                ItemProgress(Status.QUEUED, mode = mode)
                             }
                     },
             )
@@ -243,7 +244,7 @@ class DownloadService : Service() {
                     async {
                         gate.withPermit {
                             active.incrementAndGet()
-                            setItem(track.videoId, ItemProgress(Status.RUNNING, 0f))
+                            setItem(track.videoId, ItemProgress(Status.RUNNING, 0f, mode = mode))
                             _state.update { it.copy(current = track.title) }
                             publishNotification(
                                 text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
@@ -255,7 +256,7 @@ class DownloadService : Service() {
 
                             try {
                                 downloadOne(track, playlistName, mode, videoQuality) { fraction ->
-                                    setItem(track.videoId, ItemProgress(Status.RUNNING, fraction))
+                                    setItem(track.videoId, ItemProgress(Status.RUNNING, fraction, mode = mode))
                                     publishNotification(
                                         text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
                                         progress = overallPercent(tracks.size),
@@ -263,7 +264,7 @@ class DownloadService : Service() {
                                         ongoing = true,
                                     )
                                 }
-                                setItem(track.videoId, ItemProgress(Status.DONE, 1f))
+                                setItem(track.videoId, ItemProgress(Status.DONE, 1f, mode = mode))
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (t: Throwable) {
@@ -278,6 +279,7 @@ class DownloadService : Service() {
                                         if (unavailable) Status.UNAVAILABLE else Status.FAILED,
                                         0f,
                                         if (unavailable) "Unavailable on YouTube" else (t.message ?: "Download failed"),
+                                        mode = mode,
                                     ),
                                 )
                             } finally {

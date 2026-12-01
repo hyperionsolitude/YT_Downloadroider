@@ -191,6 +191,11 @@ private fun MainScreen(viewModel: MainViewModel) {
             buildList {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     add(Manifest.permission.POST_NOTIFICATIONS)
+                    add(Manifest.permission.READ_MEDIA_AUDIO)
+                    add(Manifest.permission.READ_MEDIA_VIDEO)
+                }
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                    add(Manifest.permission.READ_EXTERNAL_STORAGE)
                 }
                 if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
                     add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -402,7 +407,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                                         track = track,
                                         selected = track.videoId in state.selected,
                                         downloaded = track.videoId in state.downloaded,
-                                        progress = download.items[track.videoId],
+                                        progress = download.items[track.videoId]?.takeIf { it.mode == state.downloadMode },
                                         onToggle = { viewModel.toggle(track.videoId) },
                                     )
                                 }
