@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainViewModel(
     application: Application,
@@ -35,12 +38,16 @@ class MainViewModel(
 
     val download: StateFlow<DownloadService.UiState> = DownloadService.state
 
+    private val uiCacheFile: File = File(application.cacheDir, "ui_state.json")
+
     init {
+        restoreUiState()
         // One-time cleanup of history entries whose files were deleted externally.
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 DownloadHistory.pruneMissing(getApplication())
             }
+            if (_ui.value.tracks.isNotEmpty()) refreshDownloaded()
         }
     }
 
@@ -106,6 +113,7 @@ class MainViewModel(
                     )
                 }
                 _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(getApplication())) }
+                persistUiState()
 
                 if (autoDownloadFirst > 0 && result.tracks.isNotEmpty()) {
                     val pending =
@@ -168,6 +176,7 @@ class MainViewModel(
                             .toSet(),
                 )
             }
+            persistUiState()
         }
     }
 
@@ -194,6 +203,7 @@ class MainViewModel(
                     },
             )
         }
+        persistUiState()
     }
 
     fun selectAll(select: Boolean) {
@@ -205,15 +215,18 @@ class MainViewModel(
                     .toSet()
             state.copy(selected = if (select) selectable else emptySet())
         }
+        persistUiState()
     }
 
     fun setDownloadMode(mode: DownloadMode) {
         _ui.update { it.copy(downloadMode = mode) }
         refreshDownloaded()
+        persistUiState()
     }
 
     fun setVideoQuality(quality: String) {
         _ui.update { it.copy(videoQuality = quality) }
+        persistUiState()
     }
 
     /** Starts the download service; returns how many tracks were queued. */
@@ -233,5 +246,93 @@ class MainViewModel(
             )
         }
         return picked.size
+    }
+
+    private fun persistUiState() {
+        val snapshot = _ui.value
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val json =
+                    JSONObject().apply {
+                        put("url", snapshot.url)
+                        put("playlistName", snapshot.playlistName)
+                        put("playlistOwner", snapshot.playlistOwner)
+                        put("downloadFolder", snapshot.downloadFolder)
+                        put("downloadMode", snapshot.downloadMode.name)
+                        put("videoQuality", snapshot.videoQuality)
+                        put("selected", JSONArray(snapshot.selected.toList()))
+                        put(
+                            "tracks",
+                            JSONArray().apply {
+                                snapshot.tracks.forEach { track ->
+                                    put(
+                                        JSONObject().apply {
+                                            put("videoId", track.videoId)
+                                            put("url", track.url)
+                                            put("title", track.title)
+                                            put("artist", track.artist)
+                                            put("durationSeconds", track.durationSeconds)
+                                            put("thumbnailUrl", track.thumbnailUrl)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                uiCacheFile.writeText(json.toString())
+            }
+        }
+    }
+
+    private fun restoreUiState() {
+        runCatching {
+            if (!uiCacheFile.exists()) return
+            val json = JSONObject(uiCacheFile.readText())
+            val tracksJson = json.optJSONArray("tracks") ?: JSONArray()
+            val tracks =
+                buildList {
+                    for (i in 0 until tracksJson.length()) {
+                        val o = tracksJson.optJSONObject(i) ?: continue
+                        val videoId = o.optString("videoId")
+                        if (videoId.isBlank()) continue
+                        add(
+                            Track(
+                                videoId = videoId,
+                                url = o.optString("url"),
+                                title = o.optString("title", "Untitled"),
+                                artist = o.optString("artist", ""),
+                                durationSeconds = o.optLong("durationSeconds", 0L),
+                                thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
+                            ),
+                        )
+                    }
+                }
+            if (tracks.isEmpty() && json.optString("url").isBlank()) return
+            val selectedJson = json.optJSONArray("selected") ?: JSONArray()
+            val selected =
+                buildSet {
+                    for (i in 0 until selectedJson.length()) {
+                        val id = selectedJson.optString(i)
+                        if (id.isNotBlank()) add(id)
+                    }
+                }
+            val mode =
+                runCatching { DownloadMode.valueOf(json.optString("downloadMode", "AUDIO")) }
+                    .getOrDefault(DownloadMode.AUDIO)
+            _ui.update {
+                it.copy(
+                    url = json.optString("url", it.url),
+                    playlistName = json.optString("playlistName").takeIf { s -> s.isNotBlank() } ?: it.playlistName,
+                    playlistOwner = json.optString("playlistOwner").takeIf { s -> s.isNotBlank() } ?: it.playlistOwner,
+                    downloadFolder = if (json.has("downloadFolder")) json.optString("downloadFolder").takeIf { s -> s.isNotBlank() } else it.downloadFolder,
+                    tracks = tracks,
+                    selected = selected.intersect(tracks.map { t -> t.videoId }.toSet()),
+                    downloadMode = mode,
+                    videoQuality = json.optString("videoQuality", it.videoQuality),
+                    loading = false,
+                    error = null,
+                )
+            }
+        }
     }
 }

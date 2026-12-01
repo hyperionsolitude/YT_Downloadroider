@@ -18,6 +18,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -153,6 +154,7 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var worker: Job? = null
     private var lastNotificationAt = 0L
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -189,6 +191,7 @@ class DownloadService : Service() {
                 .getOrDefault(DownloadMode.AUDIO)
         val videoQuality = intent.getStringExtra(EXTRA_VIDEO_QUALITY)
 
+        acquireWakeLock()
         startForeground(
             NOTIFICATION_ID,
             notification(
@@ -326,6 +329,7 @@ class DownloadService : Service() {
             force = true,
         )
 
+        releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -782,9 +786,27 @@ class DownloadService : Service() {
         return builder.build()
     }
 
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        wakeLock =
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YtMusicDL:DownloadService").apply {
+                setReferenceCounted(false)
+                runCatching { acquire(2 * 60 * 60 * 1000L) } // safety cap: 2h
+            }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+        wakeLock = null
+    }
+
     override fun onDestroy() {
         worker?.cancel()
         scope.cancel()
+        releaseWakeLock()
         _state.update { it.copy(running = false, current = null) }
         super.onDestroy()
     }
