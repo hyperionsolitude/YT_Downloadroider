@@ -19,6 +19,26 @@
 - `./build_apk.sh`
 - Manual: `ANDROID_HOME=... ./gradlew assembleDebug`
 
+## Key Stages
+| Stage | Result | Notes |
+|---|---|---|
+| Core playlist download + metadata/tagging | Done | NewPipeExtractor + OkHttp + MediaMuxer remux + MP4 ilst tags. |
+| Parallel downloads / folder picker / space / skip existing | Done | 3 parallel tracks, 4 range connections/stream, SAF destination, space estimate, history-based skip. |
+| Unavailable track handling | Done | `UNPLAYABLE`/ContentNotAvailable treated as unavailable (no retry, grey UI). |
+| Login/cookies/SAPISIDHASH/WebView/import experiments | Reverted | Tried for restricted/unplayable tracks; did not reliably fix YouTube-side unplayable cases. Reverted by request. |
+| Saved playlist dedup fix | Done | Normalize playlist URL (`list=`), dedup by label+URL+destination. |
+| Single video audio/podcast download | Done | Video URL fetches as single track; metadata uses channel/title. |
+| Video download mode + quality | Done | Progressive video+audio preferred; adaptive video-only+audio mux fallback. |
+| Mode-aware checkmarks | Done | Download history records mode; UI refreshes on mode switch. |
+| Original audio selection fix | Done | Preferred ORIGINAL audio track type over dubbed tracks. |
+| Download resilience | Done | Keep chunk `.parts` on transient failures; single-stream Range resume/retries; parallel adaptive A/V download. |
+
+## Experiments / Findings
+- **Unplayable YouTube tracks:** Some tracks return `UNPLAYABLE` with no audio streams across clients; treated as unavailable, not app failure.
+- **Auto-dubbed audio:** YouTube can expose multiple audio languages with same bitrate; selecting by bitrate alone picked dubbed audio. Fix: prefer `audioTrackType == ORIGINAL`, then bitrate.
+- **Connection resets / slow downloads:** Chunked failures previously discarded parts and fell back to single from-zero; single path had no resume. Fix: keep `.parts` for retry resume, add Range resume/retry in single path, download adaptive video+audio in parallel.
+- **Download recognition mismatch:** Filename/history mismatches can leave files on disk unrecognized. Title-only fallback and history reconciliation help; verify destination scan carefully after history changes.
+
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
 - Test on real device before release when possible.
