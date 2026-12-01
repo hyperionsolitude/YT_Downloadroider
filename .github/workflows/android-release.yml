@@ -2,6 +2,16 @@ name: Android CI/CD
 
 on:
   push:
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '.github/workflows/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'build_apk.sh'
   workflow_dispatch:
 
 permissions:
