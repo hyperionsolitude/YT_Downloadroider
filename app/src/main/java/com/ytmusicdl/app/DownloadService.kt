@@ -360,6 +360,7 @@ class DownloadService : Service() {
         val artist = resolved.artist.ifBlank { track.artist }
         val extension = resolved.extension
         val fileName = "${sanitizeFileName("$artist - $title")}.$extension"
+        var publishedName = fileName
         val raw = File(cacheDir, "raw_${track.videoId}.$extension")
         val rawAudio = File(cacheDir, "raw_audio_${track.videoId}.${if (extension == "webm") "webm" else "m4a"}")
         val muxed = File(cacheDir, "muxed_${track.videoId}.$extension")
@@ -390,28 +391,29 @@ class DownloadService : Service() {
                 val ok = muxVideoAudio(raw, rawAudio, muxed)
                 onProgress(0.95f)
                 if (!ok || !muxed.exists()) throw IOException("Could not mux video and audio streams")
-                publishFile(muxed, fileName, extension, playlistName)
+                publishedName = publishFile(muxed, fileName, extension, playlistName, true)
             } else {
                 FileDownloader.download(resolved.mediaUrl, raw, onProgress)
                 if (resolved.isVideo) {
-                    publishFile(raw, fileName, extension, playlistName)
+                    publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
                 } else if (extension == "m4a") {
                     val cover = runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
                         .getOrNull()
                     val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
-                    if (taggedOk && tagged.exists()) {
-                        publishFile(tagged, fileName, extension, playlistName)
+                    publishedName = if (taggedOk && tagged.exists()) {
+                        publishFile(tagged, fileName, extension, playlistName, false)
                     } else {
                         Log.w(TAG, "Publishing ${track.title} without embedded tags")
-                        publishFile(raw, fileName, extension, playlistName)
+                        publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
                     }
                 } else {
                     Log.w(TAG, "Track ${track.title} only has a WebM stream; saving without tags")
-                    publishFile(raw, fileName, extension, playlistName)
+                    publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
                 }
             }
 
-            DownloadHistory.record(this, track.videoId, fileName, mode)
+            // Record the name the storage provider actually used; it may rename on conflict.
+            DownloadHistory.record(this, track.videoId, publishedName, mode)
         } finally {
             raw.delete()
             rawAudio.delete()
@@ -472,19 +474,29 @@ class DownloadService : Service() {
      * Storage Access Framework it is written there, otherwise it goes to
      * `Music/<playlist name>` through MediaStore so music players index it.
      */
+    /** Returns the final file name as reported by the storage provider. */
     private fun publishFile(
         temp: File,
         fileName: String,
         extension: String,
-        playlistName: String?
-    ) {
-        val mimeType = if (extension == "m4a") "audio/mp4" else "audio/webm"
+        playlistName: String?,
+        isVideo: Boolean
+    ): String {
+        val mimeType = when {
+            extension == "m4a" -> "audio/mp4"
+            extension == "mp3" -> "audio/mpeg"
+            isVideo && extension == "mp4" -> "video/mp4"
+            isVideo -> "video/webm"
+            else -> "audio/webm"
+        }
         val folder = DownloadSettings.playlistFolder(playlistName)
 
         val tree = DownloadSettings.treeUri(this)
-        if (tree != null && publishToTree(tree, temp, fileName, mimeType, folder)) return
+        if (tree != null) {
+            publishToTree(tree, temp, fileName, mimeType, folder)?.let { return it }
+        }
 
-        publishToMediaStore(temp, fileName, mimeType, folder)
+        return publishToMediaStore(temp, fileName, mimeType, folder, isVideo) ?: fileName
     }
 
     private fun publishToTree(
@@ -493,77 +505,99 @@ class DownloadService : Service() {
         fileName: String,
         mimeType: String,
         folderName: String?
-    ): Boolean = runCatching {
-        val root = DocumentFile.fromTreeUri(this, tree) ?: return@runCatching false
+    ): String? = runCatching {
+        val root = DocumentFile.fromTreeUri(this, tree) ?: return@runCatching null
         val folder = if (folderName == null) {
             root
         } else {
             root.findFile(folderName)?.takeIf { it.isDirectory }
                 ?: root.createDirectory(folderName)
-                ?: return@runCatching false
+                ?: return@runCatching null
         }
 
         folder.findFile(fileName)?.delete()
-        val document = folder.createFile(mimeType, fileName) ?: return@runCatching false
+        val document = folder.createFile(mimeType, fileName) ?: return@runCatching null
         contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
             temp.inputStream().use { it.copyTo(output) }
-        } ?: return@runCatching false
+        } ?: return@runCatching null
+        val finalName = document.name ?: fileName
 
         // Let MediaStore know about the file so music players and cover views pick it up.
         DownloadSettings.treeFilePath(this, tree)?.let { rootPath ->
             val written = if (folderName == null) {
-                File(rootPath, document.name ?: fileName)
+                File(rootPath, finalName)
             } else {
-                File(File(rootPath, folderName), document.name ?: fileName)
+                File(File(rootPath, folderName), finalName)
             }
             MediaScannerConnection.scanFile(this, arrayOf(written.absolutePath), arrayOf(mimeType), null)
         }
-        true
+        finalName
     }.getOrElse { t ->
         val dest = folderName ?: "selected folder"
         Log.w(TAG, "Could not write to the selected folder, using Music/$dest", t)
-        false
+        null
     }
 
     private fun publishToMediaStore(
         temp: File,
         fileName: String,
         mimeType: String,
-        folderName: String?
-    ) {
-        val relativePath = if (folderName == null) "Music/" else "Music/$folderName/"
+        folderName: String?,
+        isVideo: Boolean
+    ): String? {
+        // MediaStore only allows video under Movies, so keep video in its own root.
+        val rootDir = if (isVideo) "Movies" else DownloadSettings.DEFAULT_ROOT
+        val relativePath = if (folderName == null) "$rootDir/" else "$rootDir/$folderName/"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (isVideo) {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            }
+            val storedPath = relativePath.removeSuffix("/")
             val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath.removeSuffix("/"))
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, storedPath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = contentResolver
             // Avoid "name (1).m4a" duplicates when a previous run left the file behind.
             runCatching {
                 resolver.delete(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.DISPLAY_NAME} = ?",
-                    arrayOf(relativePath, fileName)
+                    collection,
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                    arrayOf(storedPath, fileName)
                 )
             }
-            val uri: Uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+            val uri: Uri = resolver.insert(collection, values)
                 ?: throw IOException("Could not create MediaStore entry")
             try {
                 resolver.openOutputStream(uri)?.use { output ->
                     temp.inputStream().use { input -> input.copyTo(output) }
                 } ?: throw IOException("Could not open MediaStore output")
-                val done = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 resolver.update(uri, done, null, null)
             } catch (t: Throwable) {
                 resolver.delete(uri, null, null)
                 throw t
             }
+            // MediaStore may append " (1)" or normalize the name on insert.
+            return runCatching {
+                resolver.query(
+                    uri,
+                    arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            }.getOrNull() ?: fileName
         } else {
             @Suppress("DEPRECATION")
-            val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-            val targetDir = if (folderName == null) musicDir else File(musicDir, folderName)
+            val rootDir = Environment.getExternalStoragePublicDirectory(
+                if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC
+            )
+            val targetDir = if (folderName == null) rootDir else File(rootDir, folderName)
             targetDir.apply { if (!exists()) mkdirs() }
             val target = File(targetDir, fileName)
             temp.copyTo(target, overwrite = true)
@@ -573,6 +607,7 @@ class DownloadService : Service() {
                 arrayOf(mimeType),
                 null
             )
+            return target.name
         }
     }
 

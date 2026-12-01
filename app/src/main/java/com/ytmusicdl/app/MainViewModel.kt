@@ -34,6 +34,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val download: StateFlow<DownloadService.UiState> = DownloadService.state
 
+    init {
+        // One-time cleanup of history entries whose files were deleted externally.
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                DownloadHistory.pruneMissing(getApplication())
+            }
+        }
+    }
+
     fun onUrlChange(value: String) {
         _ui.update { it.copy(url = value) }
     }
@@ -99,7 +108,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         .filter { it.videoId !in downloaded }
                         .take(autoDownloadFirst)
                     if (pending.isNotEmpty()) {
-                        DownloadService.start(getApplication(), pending, result.folderName)
+                        DownloadService.start(
+                            getApplication(),
+                            pending,
+                            result.folderName,
+                            _ui.value.downloadMode,
+                            _ui.value.videoQuality
+                        )
                     }
                 }
             } catch (t: Throwable) {

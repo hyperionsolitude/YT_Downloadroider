@@ -60,3 +60,19 @@ internal fun sanitizeFileName(name: String): String {
     val limited = if (cleaned.length > 120) cleaned.take(120).trim() else cleaned
     return limited.ifBlank { "track" }
 }
+
+/**
+ * Canonical form used only for comparing file names that came from different metadata
+ * fetches. Saved file names are left untouched; this only affects recognition.
+ */
+internal fun canonicalName(name: String): String {
+    val unescaped = name
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+    val normalized = java.text.Normalizer.normalize(unescaped, java.text.Normalizer.Form.NFC)
+    return normalized.lowercase().replace(Regex("\\s+"), " ").trim()
+}
