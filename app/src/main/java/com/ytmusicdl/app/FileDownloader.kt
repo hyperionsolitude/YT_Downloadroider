@@ -26,7 +26,6 @@ import kotlin.math.min
  * already on disk instead of starting the track over.
  */
 object FileDownloader {
-
     private const val TAG = "FileDownloader"
     private const val CONNECTIONS = 4
     private const val MIN_SIZE_FOR_CHUNKING = 512 * 1024L
@@ -35,11 +34,19 @@ object FileDownloader {
     private const val MAX_SINGLE_ATTEMPTS = 3
     private const val BUFFER_SIZE = 64 * 1024
 
-    private data class Chunk(val index: Int, val start: Long, val end: Long) {
+    private data class Chunk(
+        val index: Int,
+        val start: Long,
+        val end: Long,
+    ) {
         val length: Long get() = end - start + 1
     }
 
-    suspend fun download(url: String, destination: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun download(
+        url: String,
+        destination: File,
+        onProgress: (Float) -> Unit,
+    ) = withContext(Dispatchers.IO) {
         val total = probeLength(url)
         if (total >= MIN_SIZE_FOR_CHUNKING) {
             try {
@@ -59,17 +66,21 @@ object FileDownloader {
     /** Returns the total stream size if the server honours range requests, otherwise -1. */
     private fun probeLength(url: String): Long {
         return runCatching {
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Range", "bytes=0-0")
-                .build()
+            val request =
+                Request
+                    .Builder()
+                    .url(url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Range", "bytes=0-0")
+                    .build()
             MusicExtractor.http.newCall(request).execute().use { response ->
                 if (response.code == 206) {
-                    val total = response.header("Content-Range")
-                        ?.substringAfterLast('/')
-                        ?.trim()
-                        ?.toLongOrNull()
+                    val total =
+                        response
+                            .header("Content-Range")
+                            ?.substringAfterLast('/')
+                            ?.trim()
+                            ?.toLongOrNull()
                     if (total != null && total > 0) return total
                 }
             }
@@ -81,7 +92,7 @@ object FileDownloader {
         url: String,
         destination: File,
         total: Long,
-        onProgress: (Float) -> Unit
+        onProgress: (Float) -> Unit,
     ) = coroutineScope {
         val partDir = File(destination.parentFile, "${destination.name}.parts")
         val stamp = File(partDir, "total")
@@ -93,15 +104,17 @@ object FileDownloader {
         partDir.mkdirs()
         stamp.writeText(total.toString())
 
-        val connections = min(
-            CONNECTIONS.toLong(),
-            max(1L, total / MIN_CHUNK_SIZE)
-        ).toInt()
+        val connections =
+            min(
+                CONNECTIONS.toLong(),
+                max(1L, total / MIN_CHUNK_SIZE),
+            ).toInt()
         val chunkSize = (total + connections - 1) / connections
-        val chunks = (0 until connections).map { index ->
-            val start = index * chunkSize
-            Chunk(index, start, min(total - 1, start + chunkSize - 1))
-        }
+        val chunks =
+            (0 until connections).map { index ->
+                val start = index * chunkSize
+                Chunk(index, start, min(total - 1, start + chunkSize - 1))
+            }
 
         // Drop chunks from a previous run that used a different layout, and any that
         // are longer than the current chunk (stale data).
@@ -132,11 +145,12 @@ object FileDownloader {
         if (resumed > 0) onProgress((resumed.toFloat() / total).coerceIn(0f, 1f))
 
         // On cancellation/failure the chunk files stay on disk so the next run can resume.
-        chunks.map { chunk ->
-            async(Dispatchers.IO) {
-                downloadChunk(url, partFile(partDir, chunk.index), chunk, ::reportProgress)
-            }
-        }.awaitAll()
+        chunks
+            .map { chunk ->
+                async(Dispatchers.IO) {
+                    downloadChunk(url, partFile(partDir, chunk.index), chunk, ::reportProgress)
+                }
+            }.awaitAll()
 
         // Assemble the finished chunks into the final file.
         destination.delete()
@@ -155,11 +169,12 @@ object FileDownloader {
         onProgress(1f)
     }
 
+    @Suppress("NestedBlockDepth", "ThrowsCount")
     private fun downloadChunk(
         url: String,
         partFile: File,
         chunk: Chunk,
-        onBytes: (Long) -> Unit
+        onBytes: (Long) -> Unit,
     ) {
         val expected = chunk.length
         var attempt = 0
@@ -170,11 +185,13 @@ object FileDownloader {
             var chunkWritten = 0L
             try {
                 val rangeStart = chunk.start + have
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Range", "bytes=$rangeStart-${chunk.end}")
-                    .build()
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Range", "bytes=$rangeStart-${chunk.end}")
+                        .build()
 
                 MusicExtractor.http.newCall(request).execute().use { response ->
                     if (response.code != 206) {
@@ -210,11 +227,12 @@ object FileDownloader {
         }
     }
 
+    @Suppress("NestedBlockDepth", "ThrowsCount")
     private fun downloadSingle(
         url: String,
         destination: File,
         expectedTotal: Long,
-        onProgress: (Float) -> Unit
+        onProgress: (Float) -> Unit,
     ) {
         // Keep partial data so transient resets can resume if the server supports ranges.
         val temp = File(destination.parentFile, "${destination.name}.single")
@@ -225,13 +243,14 @@ object FileDownloader {
             try {
                 val have = temp.length().coerceAtLeast(0L)
                 val canResume = have > 0 && knownTotal > 0 && have < knownTotal
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", USER_AGENT)
-                    .apply {
-                        if (canResume) header("Range", "bytes=$have-${knownTotal - 1}")
-                    }
-                    .build()
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .header("User-Agent", USER_AGENT)
+                        .apply {
+                            if (canResume) header("Range", "bytes=$have-${knownTotal - 1}")
+                        }.build()
 
                 MusicExtractor.http.newCall(request).execute().use { response ->
                     val resumeAccepted = canResume && response.code == 206
@@ -245,18 +264,20 @@ object FileDownloader {
                         temp.delete()
                     }
 
-                    val total = when {
-                        response.code == 206 -> {
-                            response.header("Content-Range")
-                                ?.substringAfterLast('/')
-                                ?.trim()
-                                ?.toLongOrNull()
-                                ?.takeIf { it > 0 }
-                                ?: knownTotal
+                    val total =
+                        when {
+                            response.code == 206 -> {
+                                response
+                                    .header("Content-Range")
+                                    ?.substringAfterLast('/')
+                                    ?.trim()
+                                    ?.toLongOrNull()
+                                    ?.takeIf { it > 0 }
+                                    ?: knownTotal
+                            }
+                            body.contentLength() > 0 -> body.contentLength()
+                            else -> knownTotal
                         }
-                        body.contentLength() > 0 -> body.contentLength()
-                        else -> knownTotal
-                    }
                     if (total > 0) knownTotal = total
 
                     val append = resumeAccepted
@@ -316,7 +337,10 @@ object FileDownloader {
         }
     }
 
-    private fun partFile(dir: File, index: Int) = File(dir, "$CHUNK_PREFIX$index")
+    private fun partFile(
+        dir: File,
+        index: Int,
+    ) = File(dir, "$CHUNK_PREFIX$index")
 
     private fun discardParts(destination: File) {
         File(destination.parentFile, "${destination.name}.parts").deleteRecursively()

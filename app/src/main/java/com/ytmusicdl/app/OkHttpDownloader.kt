@@ -12,8 +12,9 @@ import java.nio.charset.StandardCharsets
  * NewPipeExtractor downloader backed by OkHttp. NewPipe expects response bodies as strings,
  * so we decode them using the charset advertised in the Content-Type header.
  */
-class OkHttpDownloader(private val client: OkHttpClient) : Downloader() {
-
+class OkHttpDownloader(
+    private val client: OkHttpClient,
+) : Downloader() {
     override fun execute(request: Request): Response {
         val builder = okhttp3.Request.Builder().url(request.url())
         request.headers()?.forEach { (name, values) ->
@@ -37,13 +38,14 @@ class OkHttpDownloader(private val client: OkHttpClient) : Downloader() {
                 response.message,
                 headers,
                 text,
-                response.request.url.toString()
+                response.request.url.toString(),
             )
         }
     }
 
     private fun charsetOf(headers: Map<String, List<String>>): Charset {
-        headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+        headers.entries
+            .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
             ?.value
             ?.firstOrNull { it.contains("charset=", ignoreCase = true) }
             ?.let { contentType ->

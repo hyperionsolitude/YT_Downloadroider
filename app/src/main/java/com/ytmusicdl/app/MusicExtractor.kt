@@ -16,14 +16,15 @@ import java.util.concurrent.TimeUnit
  * Wraps NewPipeExtractor: playlist discovery, per-track metadata and direct audio stream URLs.
  */
 object MusicExtractor {
-
     private const val MAX_PAGES = 60
 
-    val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(45, TimeUnit.SECONDS)
-        .build()
+    val http: OkHttpClient =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(45, TimeUnit.SECONDS)
+            .build()
 
     @Volatile
     private var initialized = false
@@ -37,112 +38,125 @@ object MusicExtractor {
     }
 
     /** Loads every page of a YouTube / YouTube Music playlist. */
-    suspend fun fetchPlaylist(url: String): PlaylistResult = withContext(Dispatchers.IO) {
-        init()
-        val service = ServiceList.YouTube
-        val handler = service.playlistLHFactory.fromUrl(url)
-        val extractor = service.getPlaylistExtractor(handler)
-        extractor.fetchPage()
+    suspend fun fetchPlaylist(url: String): PlaylistResult =
+        withContext(Dispatchers.IO) {
+            init()
+            val service = ServiceList.YouTube
+            val handler = service.playlistLHFactory.fromUrl(url)
+            val extractor = service.getPlaylistExtractor(handler)
+            extractor.fetchPage()
 
-        val info = PlaylistInfo.getInfo(extractor)
-        val tracks = LinkedHashMap<String, Track>()
-        info.relatedItems.forEach { item -> item.toTrack()?.let { tracks[it.videoId] = it } }
+            val info = PlaylistInfo.getInfo(extractor)
+            val tracks = LinkedHashMap<String, Track>()
+            info.relatedItems.forEach { item -> item.toTrack()?.let { tracks[it.videoId] = it } }
 
-        var next: Page? = info.nextPage
-        var pages = 0
-        while (next != null && pages++ < MAX_PAGES) {
-            val page = extractor.getPage(next)
-            page.items.forEach { item -> item.toTrack()?.let { tracks[it.videoId] = it } }
-            next = if (page.hasNextPage()) page.nextPage else null
+            var next: Page? = info.nextPage
+            var pages = 0
+            while (next != null && pages++ < MAX_PAGES) {
+                val page = extractor.getPage(next)
+                page.items.forEach { item -> item.toTrack()?.let { tracks[it.videoId] = it } }
+                next = if (page.hasNextPage()) page.nextPage else null
+            }
+
+            PlaylistResult(
+                name =
+                    info.name
+                        ?.trim()
+                        .orEmpty()
+                        .ifBlank { "Playlist" },
+                owner = info.uploaderName?.trim()?.takeIf { it.isNotBlank() },
+                tracks = tracks.values.toList(),
+            )
         }
-
-        PlaylistResult(
-            name = info.name?.trim().orEmpty().ifBlank { "Playlist" },
-            owner = info.uploaderName?.trim()?.takeIf { it.isNotBlank() },
-            tracks = tracks.values.toList()
-        )
-    }
 
     /** Resolves the best stream for the requested mode/quality plus freshest metadata. */
     suspend fun resolve(
         musicUrl: String,
         mode: DownloadMode = DownloadMode.AUDIO,
-        videoQuality: String? = null
-    ): ResolvedTrack = withContext(Dispatchers.IO) {
-        init()
-        val info = StreamInfo.getInfo(ServiceList.YouTube, musicUrl)
-        val thumbnail = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
+        videoQuality: String? = null,
+    ): ResolvedTrack =
+        withContext(Dispatchers.IO) {
+            init()
+            val info = StreamInfo.getInfo(ServiceList.YouTube, musicUrl)
+            val thumbnail = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
 
-        if (mode == DownloadMode.VIDEO) {
-            val videoStreams = info.videoStreams.filter { !it.content.isNullOrBlank() }
-            val progressive = pickVideoStream(videoStreams, videoQuality)
-            if (progressive != null) {
-                val mime = progressive.format?.mimeType.orEmpty()
-                val ext = when {
-                    mime.contains("mp4", ignoreCase = true) -> "mp4"
-                    mime.contains("webm", ignoreCase = true) -> "webm"
-                    else -> "mp4"
+            if (mode == DownloadMode.VIDEO) {
+                val videoStreams = info.videoStreams.filter { !it.content.isNullOrBlank() }
+                val progressive = pickVideoStream(videoStreams, videoQuality)
+                if (progressive != null) {
+                    val mime = progressive.format?.mimeType.orEmpty()
+                    val ext =
+                        when {
+                            mime.contains("mp4", ignoreCase = true) -> "mp4"
+                            mime.contains("webm", ignoreCase = true) -> "webm"
+                            else -> "mp4"
+                        }
+                    return@withContext ResolvedTrack(
+                        title = info.name?.trim().orEmpty(),
+                        artist = cleanArtist(info.uploaderName),
+                        mediaUrl = progressive.content,
+                        extension = ext,
+                        thumbnailUrl = thumbnail,
+                        durationSeconds = info.duration,
+                        isVideo = true,
+                    )
                 }
-                return@withContext ResolvedTrack(
-                    title = info.name?.trim().orEmpty(),
-                    artist = cleanArtist(info.uploaderName),
-                    mediaUrl = progressive.content,
-                    extension = ext,
-                    thumbnailUrl = thumbnail,
-                    durationSeconds = info.duration,
-                    isVideo = true
-                )
+
+                // Fallback: adaptive video-only + audio, muxed locally.
+                val videoOnly = info.videoOnlyStreams.filter { !it.content.isNullOrBlank() }
+                val audio = info.audioStreams.filter { !it.content.isNullOrBlank() }
+                val v = pickVideoStream(videoOnly, videoQuality)
+                val a = pickAudioForMux(audio, v?.format?.mimeType)
+                if (v != null && a != null) {
+                    val isMp4 =
+                        v.format?.mimeType?.contains("mp4", ignoreCase = true) == true ||
+                            v.format?.mimeType?.contains("mpeg", ignoreCase = true) == true
+                    return@withContext ResolvedTrack(
+                        title = info.name?.trim().orEmpty(),
+                        artist = cleanArtist(info.uploaderName),
+                        mediaUrl = v.content,
+                        extension = if (isMp4) "mp4" else "webm",
+                        thumbnailUrl = thumbnail,
+                        durationSeconds = info.duration,
+                        isVideo = true,
+                        audioUrl = a.content,
+                    )
+                }
+
+                throw IOException("No video stream available for this track")
             }
 
-            // Fallback: adaptive video-only + audio, muxed locally.
-            val videoOnly = info.videoOnlyStreams.filter { !it.content.isNullOrBlank() }
-            val audio = info.audioStreams.filter { !it.content.isNullOrBlank() }
-            val v = pickVideoStream(videoOnly, videoQuality)
-            val a = pickAudioForMux(audio, v?.format?.mimeType)
-            if (v != null && a != null) {
-                val isMp4 = v.format?.mimeType?.contains("mp4", ignoreCase = true) == true ||
-                    v.format?.mimeType?.contains("mpeg", ignoreCase = true) == true
-                return@withContext ResolvedTrack(
-                    title = info.name?.trim().orEmpty(),
-                    artist = cleanArtist(info.uploaderName),
-                    mediaUrl = v.content,
-                    extension = if (isMp4) "mp4" else "webm",
-                    thumbnailUrl = thumbnail,
-                    durationSeconds = info.duration,
-                    isVideo = true,
-                    audioUrl = a.content
-                )
-            }
+            val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
+            val m4a = audioStreams.filter { it.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true }
+            val pool = m4a.ifEmpty { audioStreams }
+            val chosen =
+                pool.maxWithOrNull(
+                    compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { isOriginalAudio(it) }
+                        .thenBy { it.averageBitrate },
+                ) ?: throw IOException("No audio stream available for this track")
 
-            throw IOException("No video stream available for this track")
+            val isM4a = chosen.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true
+            ResolvedTrack(
+                title = info.name?.trim().orEmpty(),
+                artist = cleanArtist(info.uploaderName),
+                mediaUrl = chosen.content,
+                extension = if (isM4a) "m4a" else "webm",
+                thumbnailUrl = thumbnail,
+                durationSeconds = info.duration,
+            )
         }
-
-        val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
-        val m4a = audioStreams.filter { it.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true }
-        val pool = m4a.ifEmpty { audioStreams }
-        val chosen = pool.maxWithOrNull(
-            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { isOriginalAudio(it) }
-                .thenBy { it.averageBitrate }
-        ) ?: throw IOException("No audio stream available for this track")
-
-        val isM4a = chosen.format?.mimeType?.contains("audio/mp4", ignoreCase = true) == true
-        ResolvedTrack(
-            title = info.name?.trim().orEmpty(),
-            artist = cleanArtist(info.uploaderName),
-            mediaUrl = chosen.content,
-            extension = if (isM4a) "m4a" else "webm",
-            thumbnailUrl = thumbnail,
-            durationSeconds = info.duration
-        )
-    }
 
     private fun pickVideoStream(
         streams: List<org.schabi.newpipe.extractor.stream.VideoStream>,
-        preferred: String?
+        preferred: String?,
     ): org.schabi.newpipe.extractor.stream.VideoStream? {
         if (streams.isEmpty()) return null
-        val target = preferred?.takeIf { it.isNotBlank() && !it.equals("best", ignoreCase = true) }
-            ?.replace("p", "", ignoreCase = true)?.trim()?.toIntOrNull()
+        val target =
+            preferred
+                ?.takeIf { it.isNotBlank() && !it.equals("best", ignoreCase = true) }
+                ?.replace("p", "", ignoreCase = true)
+                ?.trim()
+                ?.toIntOrNull()
         val sorted = streams.sortedByDescending { it.height }
         if (target == null) return sorted.firstOrNull()
         val exactOrLower = sorted.filter { it.height <= target }.maxByOrNull { it.height }
@@ -151,20 +165,22 @@ object MusicExtractor {
 
     private fun pickAudioForMux(
         streams: List<org.schabi.newpipe.extractor.stream.AudioStream>,
-        videoMime: String?
+        videoMime: String?,
     ): org.schabi.newpipe.extractor.stream.AudioStream? {
         if (streams.isEmpty()) return null
-        val wantMp4 = videoMime?.contains("mp4", ignoreCase = true) == true ||
-            videoMime?.contains("mpeg", ignoreCase = true) == true
-        val compatible = if (wantMp4) {
-            streams.filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
-        } else {
-            streams.filter { it.format?.mimeType?.contains("webm", ignoreCase = true) == true }
-        }
+        val wantMp4 =
+            videoMime?.contains("mp4", ignoreCase = true) == true ||
+                videoMime?.contains("mpeg", ignoreCase = true) == true
+        val compatible =
+            if (wantMp4) {
+                streams.filter { it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
+            } else {
+                streams.filter { it.format?.mimeType?.contains("webm", ignoreCase = true) == true }
+            }
         val pool = compatible.ifEmpty { streams }
         return pool.maxWithOrNull(
             compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { isOriginalAudio(it) }
-                .thenBy { it.averageBitrate }
+                .thenBy { it.averageBitrate },
         )
     }
 
@@ -180,27 +196,33 @@ object MusicExtractor {
     }
 
     /** Loads a single YouTube video as a one-track result (for podcast-style audio downloads). */
-    suspend fun fetchVideo(url: String): PlaylistResult = withContext(Dispatchers.IO) {
-        init()
-        val info = StreamInfo.getInfo(ServiceList.YouTube, url)
-        val id = videoIdFromUrl(info.url?.takeIf { it.isNotBlank() } ?: url)
-        val thumb = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
-        val channel = cleanArtist(info.uploaderName).ifBlank { "Unknown channel" }
-        val track = Track(
-            videoId = id,
-            url = "https://www.youtube.com/watch?v=$id",
-            title = info.name?.trim().orEmpty().ifBlank { "Untitled" },
-            artist = channel,
-            durationSeconds = info.duration,
-            thumbnailUrl = thumb
-        )
-        PlaylistResult(
-            name = channel,
-            owner = channel,
-            tracks = listOf(track),
-            folderName = null
-        )
-    }
+    suspend fun fetchVideo(url: String): PlaylistResult =
+        withContext(Dispatchers.IO) {
+            init()
+            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+            val id = videoIdFromUrl(info.url?.takeIf { it.isNotBlank() } ?: url)
+            val thumb = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
+            val channel = cleanArtist(info.uploaderName).ifBlank { "Unknown channel" }
+            val track =
+                Track(
+                    videoId = id,
+                    url = "https://www.youtube.com/watch?v=$id",
+                    title =
+                        info.name
+                            ?.trim()
+                            .orEmpty()
+                            .ifBlank { "Untitled" },
+                    artist = channel,
+                    durationSeconds = info.duration,
+                    thumbnailUrl = thumb,
+                )
+            PlaylistResult(
+                name = channel,
+                owner = channel,
+                tracks = listOf(track),
+                folderName = null,
+            )
+        }
 
     fun isPlaylistUrl(url: String): Boolean {
         val lower = url.lowercase()
@@ -218,7 +240,7 @@ object MusicExtractor {
             title = name?.trim().orEmpty(),
             artist = cleanArtist(uploaderName),
             durationSeconds = duration,
-            thumbnailUrl = thumb
+            thumbnailUrl = thumb,
         )
     }
 }

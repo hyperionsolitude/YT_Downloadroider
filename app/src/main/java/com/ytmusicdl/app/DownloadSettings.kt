@@ -6,6 +6,8 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
@@ -15,7 +17,6 @@ import java.io.File
  * can pick any folder (including the SD card) through the Storage Access Framework.
  */
 object DownloadSettings {
-
     private const val PREFS = "download_settings"
     private const val KEY_TREE_URI = "tree_uri"
     private const val KEY_TREE_NAME = "tree_name"
@@ -24,21 +25,27 @@ object DownloadSettings {
     private const val PHONE = "Phone"
     private const val SD_CARD = "SD card"
 
-    data class Space(val freeBytes: Long, val totalBytes: Long)
+    data class Space(
+        val freeBytes: Long,
+        val totalBytes: Long,
+    )
 
     fun treeUri(context: Context): Uri? {
         val raw = prefs(context).getString(KEY_TREE_URI, null)
-        return raw?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+        return raw?.takeIf { it.isNotBlank() }?.toUri()
     }
 
     fun folderName(context: Context): String? = prefs(context).getString(KEY_TREE_NAME, null)
 
     /** Current destination as (treeUri string, treeName), or (null, null) for default. */
-    fun currentDestination(context: Context): Pair<String?, String?> =
-        treeUri(context)?.toString() to folderName(context)
+    fun currentDestination(context: Context): Pair<String?, String?> = treeUri(context)?.toString() to folderName(context)
 
-    fun setDestination(context: Context, uri: Uri?, name: String?) {
-        prefs(context).edit().apply {
+    fun setDestination(
+        context: Context,
+        uri: Uri?,
+        name: String?,
+    ) {
+        prefs(context).edit {
             if (uri == null) {
                 remove(KEY_TREE_URI)
                 remove(KEY_TREE_NAME)
@@ -46,48 +53,63 @@ object DownloadSettings {
                 putString(KEY_TREE_URI, uri.toString())
                 putString(KEY_TREE_NAME, name)
             }
-        }.apply()
+        }
     }
 
-    fun resolveFolderName(context: Context, uri: Uri): String? =
-        runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
+    fun resolveFolderName(
+        context: Context,
+        uri: Uri,
+    ): String? = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
 
     /** "Phone" for internal shared storage, "SD card" for removable volumes. */
-    fun volumeLabel(context: Context, uri: Uri? = treeUri(context)): String {
+    fun volumeLabel(
+        context: Context,
+        uri: Uri? = treeUri(context),
+    ): String {
         if (uri == null) return PHONE
-        val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
-            ?: return PHONE
+        val docId =
+            runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+                ?: return PHONE
         val volume = docId.substringBefore(':', "")
         if (volume.isBlank() || volume.equals("primary", ignoreCase = true)) return PHONE
 
-        val removable = runCatching {
-            context.getSystemService(StorageManager::class.java)
-                .storageVolumes
-                .firstOrNull { it.uuid.equals(volume, ignoreCase = true) }
-                ?.isRemovable
-        }.getOrNull()
+        val removable =
+            runCatching {
+                context
+                    .getSystemService(StorageManager::class.java)
+                    .storageVolumes
+                    .firstOrNull { it.uuid.equals(volume, ignoreCase = true) }
+                    ?.isRemovable
+            }.getOrNull()
         return if (removable == true) SD_CARD else "Storage"
     }
 
     /** Directory name derived from the playlist title. Null means save directly in destination. */
     fun playlistFolder(playlistName: String?): String? {
         if (playlistName == null) return null
-        val cleaned = playlistName
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .trim('.')
+        val cleaned =
+            playlistName
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .trim('.')
         val limited = if (cleaned.length > 80) cleaned.take(80).trim() else cleaned
         return limited.ifBlank { "Playlist" }
     }
 
     /** Human readable destination shown in the UI and notifications. */
-    fun displayPath(context: Context, playlistName: String?): String {
-        return displayPath(context, playlistName, treeUri(context), folderName(context))
-    }
+    fun displayPath(
+        context: Context,
+        playlistName: String?,
+    ): String = displayPath(context, playlistName, treeUri(context), folderName(context))
 
     /** Same as above but for an explicit destination, e.g. a saved playlist's. */
-    fun displayPath(context: Context, playlistName: String?, treeUri: Uri?, treeName: String?): String {
+    fun displayPath(
+        context: Context,
+        playlistName: String?,
+        treeUri: Uri?,
+        treeName: String?,
+    ): String {
         val folder = playlistFolder(playlistName)
         val root = treeName?.takeIf { it.isNotBlank() } ?: DEFAULT_ROOT
         return if (folder == null) "${volumeLabel(context, treeUri)}/$root" else "${volumeLabel(context, treeUri)}/$root/$folder"
@@ -97,7 +119,10 @@ object DownloadSettings {
      * Best-effort filesystem path for a SAF tree on primary or removable storage.
      * Used to ask the media scanner to index SAF-written files and to read free space.
      */
-    fun treeFilePath(context: Context, uri: Uri?): String? {
+    fun treeFilePath(
+        @Suppress("UNUSED_PARAMETER") context: Context,
+        uri: Uri?,
+    ): String? {
         if (uri == null) return null
         return runCatching {
             val docId = DocumentsContract.getTreeDocumentId(uri)
@@ -105,12 +130,13 @@ object DownloadSettings {
             val relative = docId.substringAfter(':', "")
             if (volume.isBlank()) return@runCatching null
 
-            val root = if (volume.equals("primary", ignoreCase = true)) {
-                @Suppress("DEPRECATION")
-                Environment.getExternalStorageDirectory().absolutePath
-            } else {
-                "/storage/$volume"
-            }
+            val root =
+                if (volume.equals("primary", ignoreCase = true)) {
+                    @Suppress("DEPRECATION")
+                    Environment.getExternalStorageDirectory().absolutePath
+                } else {
+                    "/storage/$volume"
+                }
             val path = File(root, relative)
             if (path.exists()) path.absolutePath else null
         }.getOrNull()
@@ -119,6 +145,7 @@ object DownloadSettings {
     /** Free and total bytes of the volume that will receive the files. */
     fun destinationSpace(context: Context): Space {
         val customPath = treeFilePath(context, treeUri(context))
+
         @Suppress("DEPRECATION")
         val fallback = Environment.getExternalStorageDirectory().absolutePath
         return runCatching {
@@ -131,21 +158,21 @@ object DownloadSettings {
     fun estimateBytes(
         durationSeconds: Long,
         mode: DownloadMode = DownloadMode.AUDIO,
-        videoQuality: String = "best"
+        videoQuality: String = "best",
     ): Long {
         if (durationSeconds <= 0) return if (mode == DownloadMode.VIDEO) 15L * 1024 * 1024 else 3L * 1024 * 1024
         if (mode == DownloadMode.AUDIO) return durationSeconds * 16_000L + 220_000L
-        val kbps = when (videoQuality) {
-            "144p" -> 250
-            "240p" -> 400
-            "360p" -> 700
-            "480p" -> 1_200
-            "720p" -> 2_500
-            else -> 3_000 // best/unknown progressive
-        }
+        val kbps =
+            when (videoQuality) {
+                "144p" -> 250
+                "240p" -> 400
+                "360p" -> 700
+                "480p" -> 1_200
+                "720p" -> 2_500
+                else -> 3_000 // best/unknown progressive
+            }
         return durationSeconds * (kbps * 1_000L / 8L) + 300_000L
     }
 
-    private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

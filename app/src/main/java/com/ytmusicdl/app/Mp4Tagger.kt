@@ -18,10 +18,13 @@ import java.nio.charset.StandardCharsets
  * audio data. That keeps every stco offset valid and needs no third-party tagger.
  */
 object Mp4Tagger {
-
     private const val TAG = "Mp4Tagger"
 
-    private data class Box(val offset: Long, val size: Long, val type: String)
+    private data class Box(
+        val offset: Long,
+        val size: Long,
+        val type: String,
+    )
 
     /** Remuxes [source] to a plain MP4 and writes title/artist/cover into [target]. */
     fun remuxAndTag(
@@ -29,7 +32,7 @@ object Mp4Tagger {
         target: File,
         title: String,
         artist: String,
-        coverJpeg: ByteArray?
+        coverJpeg: ByteArray?,
     ): Boolean {
         val remuxed = File(target.parentFile, "${target.nameWithoutExtension}.remux.mp4")
         return try {
@@ -45,7 +48,10 @@ object Mp4Tagger {
     }
 
     /** Copies the audio track into a regular (non-fragmented) MP4 container. */
-    private fun remux(source: File, target: File) {
+    private fun remux(
+        source: File,
+        target: File,
+    ) {
         val extractor = MediaExtractor()
         val muxer = MediaMuxer(target.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try {
@@ -75,7 +81,7 @@ object Mp4Tagger {
                 info.offset = 0
                 info.size = size
                 info.presentationTimeUs = extractor.sampleTime
-                info.flags = extractor.sampleFlags
+                info.flags = mediaCodecFlags(extractor.sampleFlags)
                 muxer.writeSampleData(outTrack, buffer, info)
                 if (!extractor.advance()) break
             }
@@ -91,11 +97,12 @@ object Mp4Tagger {
         target: File,
         title: String,
         artist: String,
-        coverJpeg: ByteArray?
+        coverJpeg: ByteArray?,
     ) {
         val boxes = topLevelBoxes(source)
-        val moov = boxes.firstOrNull { it.type == "moov" }
-            ?: error("No moov atom")
+        val moov =
+            boxes.firstOrNull { it.type == "moov" }
+                ?: error("No moov atom")
 
         // Only safe when no media data follows the moov atom (MediaMuxer puts moov last).
         val mediaAfterMoov = boxes.any { it.offset > moov.offset && it.type == "mdat" }
@@ -129,7 +136,11 @@ object Mp4Tagger {
         }
     }
 
-    private fun buildUdta(title: String, artist: String, coverJpeg: ByteArray?): ByteArray {
+    private fun buildUdta(
+        title: String,
+        artist: String,
+        coverJpeg: ByteArray?,
+    ): ByteArray {
         val ilst = ByteArrayOutputStream()
         ilst.write(item("\u00A9nam", TEXT, title.toByteArray(StandardCharsets.UTF_8)))
         ilst.write(item("\u00A9ART", TEXT, artist.toByteArray(StandardCharsets.UTF_8)))
@@ -145,23 +156,32 @@ object Mp4Tagger {
         "mdir".toByteArray(StandardCharsets.ISO_8859_1).copyInto(hdlrPayload, 8)
         "appl".toByteArray(StandardCharsets.ISO_8859_1).copyInto(hdlrPayload, 12)
 
-        val metaPayload = ByteArrayOutputStream().apply {
-            write(ByteArray(4)) // version + flags
-            write(box("hdlr", hdlrPayload))
-            write(box("ilst", ilst.toByteArray()))
-        }.toByteArray()
+        val metaPayload =
+            ByteArrayOutputStream()
+                .apply {
+                    write(ByteArray(4)) // version + flags
+                    write(box("hdlr", hdlrPayload))
+                    write(box("ilst", ilst.toByteArray()))
+                }.toByteArray()
 
         return box("udta", box("meta", metaPayload))
     }
 
-    private fun item(name: String, dataType: Int, payload: ByteArray): ByteArray {
+    private fun item(
+        name: String,
+        dataType: Int,
+        payload: ByteArray,
+    ): ByteArray {
         val data = ByteArray(8 + payload.size)
         writeUInt(data, 0, dataType.toLong())
         payload.copyInto(data, 8) // 4-byte type + 4-byte locale (zero)
         return box(name, box("data", data))
     }
 
-    private fun box(type: String, payload: ByteArray): ByteArray {
+    private fun box(
+        type: String,
+        payload: ByteArray,
+    ): ByteArray {
         val out = ByteArray(8 + payload.size)
         writeUInt(out, 0, out.size.toLong())
         type.toByteArray(StandardCharsets.ISO_8859_1).copyInto(out, 4)
@@ -216,7 +236,12 @@ object Mp4Tagger {
         return boxes
     }
 
-    private fun copyRange(raf: RandomAccessFile, out: FileOutputStream, start: Long, end: Long) {
+    private fun copyRange(
+        raf: RandomAccessFile,
+        out: FileOutputStream,
+        start: Long,
+        end: Long,
+    ) {
         if (end <= start) return
         raf.seek(start)
         val buffer = ByteArray(64 * 1024)
@@ -229,14 +254,19 @@ object Mp4Tagger {
         }
     }
 
-    private fun readUInt(bytes: ByteArray, offset: Int): Long {
-        return ((bytes[offset].toLong() and 0xFF) shl 24) or
+    private fun readUInt(
+        bytes: ByteArray,
+        offset: Int,
+    ): Long =
+        ((bytes[offset].toLong() and 0xFF) shl 24) or
             ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
             ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
             (bytes[offset + 3].toLong() and 0xFF)
-    }
 
-    private fun readUInt64(bytes: ByteArray, offset: Int): Long {
+    private fun readUInt64(
+        bytes: ByteArray,
+        offset: Int,
+    ): Long {
         var value = 0L
         for (i in 0 until 8) {
             value = (value shl 8) or (bytes[offset + i].toLong() and 0xFF)
@@ -244,7 +274,11 @@ object Mp4Tagger {
         return value
     }
 
-    private fun writeUInt(bytes: ByteArray, offset: Int, value: Long) {
+    private fun writeUInt(
+        bytes: ByteArray,
+        offset: Int,
+        value: Long,
+    ) {
         bytes[offset] = (value ushr 24).toByte()
         bytes[offset + 1] = (value ushr 16).toByte()
         bytes[offset + 2] = (value ushr 8).toByte()

@@ -1,0 +1,45 @@
+# Detekt config: start from defaults, only relax rules that conflict with
+# existing Compose/Android patterns in this small app.
+config:
+  validation: true
+
+style:
+  MagicNumber:
+    active: false
+  WildcardImport:
+    active: false
+  MaxLineLength:
+    active: false
+  ReturnCount:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false
+  ThrowsCount:
+    active: true
+    max: 4
+
+complexity:
+  LongMethod:
+    active: true
+    allowedLines: 140
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 8
+    allowedConstructorParameters: 8
+  TooManyFunctions:
+    active: false
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 40
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 5
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated:
+      - Composable

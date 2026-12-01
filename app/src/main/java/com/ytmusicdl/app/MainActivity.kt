@@ -12,7 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,20 +25,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,7 +61,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,13 +78,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,23 +109,25 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val colors = if (dark) {
-        darkColorScheme(
-            primary = Color(0xFFFF8A80),
-            onPrimary = Color(0xFF5F0000),
-            secondary = Color(0xFFFFB4A8)
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFFC62828),
-            onPrimary = Color.White,
-            secondary = Color(0xFFD32F2F)
-        )
-    }
+    val colors =
+        if (dark) {
+            darkColorScheme(
+                primary = Color(0xFFFF8A80),
+                onPrimary = Color(0xFF5F0000),
+                secondary = Color(0xFFFFB4A8),
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFFC62828),
+                onPrimary = Color.White,
+                secondary = Color(0xFFD32F2F),
+            )
+        }
     MaterialTheme(colorScheme = colors, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("LongMethod")
 @Composable
 private fun MainScreen(viewModel: MainViewModel) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
@@ -143,26 +145,27 @@ private fun MainScreen(viewModel: MainViewModel) {
         mutableStateOf(DownloadSettings.treeUri(context) != null)
     }
 
-    val folderLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-            val name = DownloadSettings.resolveFolderName(context, uri) ?: "Selected folder"
-            DownloadSettings.setDestination(context, uri, name)
-            destination = DownloadSettings.displayPath(context, state.downloadFolder)
-            customDestination = true
-            viewModel.refreshDownloaded()
-            if (state.url.isNotBlank()) {
-                viewModel.updateSavedDestination(state.url, uri.toString(), name)
+    val folderLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocumentTree(),
+        ) { uri ->
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                val name = DownloadSettings.resolveFolderName(context, uri) ?: "Selected folder"
+                DownloadSettings.setDestination(context, uri, name)
+                destination = DownloadSettings.displayPath(context, state.downloadFolder)
+                customDestination = true
+                viewModel.refreshDownloaded()
+                if (state.url.isNotBlank()) {
+                    viewModel.updateSavedDestination(state.url, uri.toString(), name)
+                }
             }
         }
-    }
 
     LaunchedEffect(state.playlistName) {
         destination = DownloadSettings.displayPath(context, state.downloadFolder)
@@ -175,19 +178,21 @@ private fun MainScreen(viewModel: MainViewModel) {
         wasRunning = download.running
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { }
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions(),
+        ) { }
 
     LaunchedEffect(Unit) {
-        val needed = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
+        val needed =
+            buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                    add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
             }
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-                add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            }
-        }
         if (needed.isNotEmpty()) permissionLauncher.launch(needed.toTypedArray())
     }
 
@@ -197,7 +202,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                 title = {
                     Text(
                         if (pagerState.currentPage == 0) "YT Music DL" else "Saved playlists",
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
                     )
                 },
                 navigationIcon = {
@@ -205,7 +210,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         IconButton(onClick = {
                             scope.launch { pagerState.animateScrollToPage(0) }
                         }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
                 },
@@ -218,21 +223,24 @@ private fun MainScreen(viewModel: MainViewModel) {
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (pagerState.currentPage == 0 && state.tracks.isNotEmpty()) {
-                val selectedTracks = state.tracks.filter {
-                    it.videoId in state.selected && it.videoId !in state.downloaded
-                }
-                val neededBytes = selectedTracks.sumOf {
-                    DownloadSettings.estimateBytes(it.durationSeconds, state.downloadMode, state.videoQuality)
-                }
+                val selectedTracks =
+                    state.tracks.filter {
+                        it.videoId in state.selected && it.videoId !in state.downloaded
+                    }
+                val neededBytes =
+                    selectedTracks.sumOf {
+                        DownloadSettings.estimateBytes(it.durationSeconds, state.downloadMode, state.videoQuality)
+                    }
                 val space = DownloadSettings.destinationSpace(context)
                 DownloadBar(
                     selectedCount = selectedTracks.size,
@@ -252,155 +260,161 @@ private fun MainScreen(viewModel: MainViewModel) {
                                 snackbarHostState.showSnackbar("Queued $count track(s). Saving to $destination")
                             }
                         }
-                    }
+                    },
                 )
             }
-        }
+        },
     ) { innerPadding ->
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
         ) { page ->
             when (page) {
-                0 -> Column(modifier = Modifier.fillMaxSize()) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                OutlinedTextField(
-                    value = state.url,
-                    onValueChange = viewModel::onUrlChange,
-                    label = { Text("YouTube playlist or video link") },
-                    placeholder = { Text("Playlist or video URL (audio only)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = {
-                        if (state.url.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onUrlChange("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear")
+                0 ->
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            OutlinedTextField(
+                                value = state.url,
+                                onValueChange = viewModel::onUrlChange,
+                                label = { Text("YouTube playlist or video link") },
+                                placeholder = { Text("Playlist or video URL (audio only)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                trailingIcon = {
+                                    if (state.url.isNotEmpty()) {
+                                        IconButton(onClick = { viewModel.onUrlChange("") }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                        }
+                                    }
+                                },
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Button(
+                                onClick = viewModel::fetch,
+                                enabled = !state.loading && state.url.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Default.Search, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (state.loading) "Loading…" else "Fetch link")
                             }
+
+                            if (state.loading) {
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+
+                            state.error?.let { message ->
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = message,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            DestinationRow(
+                                destination = destination,
+                                custom = customDestination,
+                                onPick = { folderLauncher.launch(null) },
+                                onReset = {
+                                    DownloadSettings.setDestination(context, null, null)
+                                    destination = DownloadSettings.displayPath(context, state.downloadFolder)
+                                    customDestination = false
+                                    viewModel.refreshDownloaded()
+                                    if (state.url.isNotBlank()) {
+                                        viewModel.updateSavedDestination(state.url, null, null)
+                                    }
+                                },
+                            )
                         }
-                    }
-                )
 
-                Spacer(Modifier.height(8.dp))
-
-                Button(
-                    onClick = viewModel::fetch,
-                    enabled = !state.loading && state.url.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Search, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (state.loading) "Loading…" else "Fetch link")
-                }
-
-                if (state.loading) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-
-                state.error?.let { message ->
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                DestinationRow(
-                    destination = destination,
-                    custom = customDestination,
-                    onPick = { folderLauncher.launch(null) },
-                    onReset = {
-                        DownloadSettings.setDestination(context, null, null)
-                        destination = DownloadSettings.displayPath(context, state.downloadFolder)
-                        customDestination = false
-                        viewModel.refreshDownloaded()
-                        if (state.url.isNotBlank()) {
-                            viewModel.updateSavedDestination(state.url, null, null)
-                        }
-                    }
-                )
-            }
-
-            if (state.tracks.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = state.playlistName ?: "Playlist",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = buildString {
-                                append("${state.tracks.size} tracks • ${state.selected.size} selected")
-                                if (state.downloaded.isNotEmpty()) {
-                                    append(" • ${state.downloaded.size} downloaded")
+                        if (state.tracks.isNotEmpty()) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = state.playlistName ?: "Playlist",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text =
+                                            buildString {
+                                                append("${state.tracks.size} tracks • ${state.selected.size} selected")
+                                                if (state.downloaded.isNotEmpty()) {
+                                                    append(" • ${state.downloaded.size} downloaded")
+                                                }
+                                            },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    val selectable = state.tracks.count { it.videoId !in state.downloaded }
-                    TextButton(onClick = {
-                        viewModel.selectAll(
-                            state.selected.size != selectable || selectable == 0
-                        )
-                    }) {
-                        Text(
-                            if (state.selected.size == selectable && selectable > 0) {
-                                "Clear"
-                            } else {
-                                "Select all"
+                                val selectable = state.tracks.count { it.videoId !in state.downloaded }
+                                TextButton(onClick = {
+                                    viewModel.selectAll(
+                                        state.selected.size != selectable || selectable == 0,
+                                    )
+                                }) {
+                                    Text(
+                                        if (state.selected.size == selectable && selectable > 0) {
+                                            "Clear"
+                                        } else {
+                                            "Select all"
+                                        },
+                                    )
+                                }
                             }
-                        )
-                    }
-                }
-            }
+                        }
 
-            Box(modifier = Modifier.weight(1f)) {
-                if (state.tracks.isEmpty() && !state.loading) {
-                    Text(
-                        text = "Paste a YouTube Music playlist link and tap Fetch.\nDownloads are saved to the folder above with title, artist and cover art.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 24.dp, vertical = 32.dp)
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (state.tracks.isEmpty() && !state.loading) {
+                                Text(
+                                    text = "Paste a YouTube Music playlist link and tap Fetch.\nDownloads are saved to the folder above with title, artist and cover art.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier =
+                                        Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                                )
+                            }
+
+                            LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+                                items(state.tracks, key = { it.videoId }) { track ->
+                                    TrackRow(
+                                        track = track,
+                                        selected = track.videoId in state.selected,
+                                        downloaded = track.videoId in state.downloaded,
+                                        progress = download.items[track.videoId],
+                                        onToggle = { viewModel.toggle(track.videoId) },
+                                    )
+                                }
+                            }
+                        }
+                    } // page 0 column
+                1 ->
+                    LibraryPage(
+                        saved = state.savedPlaylists,
+                        onLoad = { saved ->
+                            viewModel.loadSavedPlaylist(saved)
+                            scope.launch { pagerState.animateScrollToPage(0) }
+                        },
+                        onDelete = { viewModel.deleteSavedPlaylist(it) },
                     )
-                }
-
-                LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-                    items(state.tracks, key = { it.videoId }) { track ->
-                        TrackRow(
-                            track = track,
-                            selected = track.videoId in state.selected,
-                            downloaded = track.videoId in state.downloaded,
-                            progress = download.items[track.videoId],
-                            onToggle = { viewModel.toggle(track.videoId) }
-                        )
-                    }
-                }
-            }
-                } // page 0 column
-                1 -> LibraryPage(
-                    saved = state.savedPlaylists,
-                    onLoad = { saved ->
-                        viewModel.loadSavedPlaylist(saved)
-                        scope.launch { pagerState.animateScrollToPage(0) }
-                    },
-                    onDelete = { viewModel.deleteSavedPlaylist(it) }
-                )
             }
         }
     }
@@ -410,19 +424,19 @@ private fun MainScreen(viewModel: MainViewModel) {
 private fun LibraryPage(
     saved: List<SavedPlaylist>,
     onLoad: (SavedPlaylist) -> Unit,
-    onDelete: (SavedPlaylist) -> Unit
+    onDelete: (SavedPlaylist) -> Unit,
 ) {
     val context = LocalContext.current
     if (saved.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "No saved playlists yet.\nFetch a playlist and it will appear here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
         return
@@ -430,25 +444,26 @@ private fun LibraryPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(saved, key = { it.url }) { sp ->
             Card(
                 onClick = { onLoad(sp) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = sp.label,
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -456,15 +471,15 @@ private fun LibraryPage(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                         val folder = if (MusicExtractor.isPlaylistUrl(sp.url)) sp.name else null
                         Text(
-                            text = "Save to: ${DownloadSettings.displayPath(context, folder, sp.treeUri?.let { android.net.Uri.parse(it) }, sp.treeName)}",
+                            text = "Save to: ${DownloadSettings.displayPath(context, folder, sp.treeUri?.toUri(), sp.treeName)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     IconButton(onClick = { onDelete(sp) }) {
@@ -481,23 +496,23 @@ private fun DestinationRow(
     destination: String,
     custom: Boolean,
     onPick: () -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "Save to",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = destination,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
         }
         TextButton(onClick = onPick) { Text("Change") }
@@ -513,30 +528,31 @@ private fun TrackRow(
     selected: Boolean,
     downloaded: Boolean,
     progress: DownloadService.ItemProgress?,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !downloaded, onClick = onToggle)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !downloaded, onClick = onToggle)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier.size(48.dp),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             if (downloaded) {
                 // Same 48dp slot as the normal checkbox so thumbnails always line up.
                 Checkbox(
                     checked = false,
                     onCheckedChange = null,
-                    enabled = false
+                    enabled = false,
                 )
             } else {
                 Checkbox(
                     checked = selected,
-                    onCheckedChange = { onToggle() }
+                    onCheckedChange = { onToggle() },
                 )
             }
         }
@@ -545,9 +561,10 @@ private fun TrackRow(
             model = track.thumbnailUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(8.dp))
+            modifier =
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp)),
         )
 
         Spacer(Modifier.width(12.dp))
@@ -557,25 +574,29 @@ private fun TrackRow(
                 text = track.title,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${track.artist.ifBlank { "Unknown artist" }} • ${formatDuration(track.durationSeconds)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
             if (progress?.status == DownloadService.Status.FAILED ||
-                progress?.status == DownloadService.Status.UNAVAILABLE) {
+                progress?.status == DownloadService.Status.UNAVAILABLE
+            ) {
                 Text(
                     text = progress.message ?: "Download failed",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (progress?.status == DownloadService.Status.UNAVAILABLE)
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.error,
+                    color =
+                        if (progress.status == DownloadService.Status.UNAVAILABLE) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -583,34 +604,39 @@ private fun TrackRow(
         Spacer(Modifier.width(8.dp))
 
         when {
-            progress?.status == DownloadService.Status.RUNNING -> CircularProgressIndicator(
-                progress = { progress.progress },
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(22.dp)
-            )
-            progress?.status == DownloadService.Status.DONE || (progress == null && downloaded) -> Icon(
-                Icons.Default.CheckCircle,
-                contentDescription = "Downloaded",
-                tint = Color(0xFF2E7D32),
-                modifier = Modifier.size(22.dp)
-            )
-            progress?.status == DownloadService.Status.FAILED -> Icon(
-                Icons.Default.ErrorOutline,
-                contentDescription = "Failed",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(22.dp)
-            )
-            progress?.status == DownloadService.Status.UNAVAILABLE -> Icon(
-                Icons.Filled.Block,
-                contentDescription = "Unavailable",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
-            progress?.status == DownloadService.Status.QUEUED -> Text(
-                text = "Queued",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            progress?.status == DownloadService.Status.RUNNING ->
+                CircularProgressIndicator(
+                    progress = { progress.progress },
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(22.dp),
+                )
+            progress?.status == DownloadService.Status.DONE || (progress == null && downloaded) ->
+                Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = "Downloaded",
+                    tint = Color(0xFF2E7D32),
+                    modifier = Modifier.size(22.dp),
+                )
+            progress?.status == DownloadService.Status.FAILED ->
+                Icon(
+                    Icons.Default.ErrorOutline,
+                    contentDescription = "Failed",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(22.dp),
+                )
+            progress?.status == DownloadService.Status.UNAVAILABLE ->
+                Icon(
+                    Icons.Filled.Block,
+                    contentDescription = "Unavailable",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            progress?.status == DownloadService.Status.QUEUED ->
+                Text(
+                    text = "Queued",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             else -> Unit
         }
     }
@@ -628,7 +654,7 @@ private fun DownloadBar(
     videoQuality: String,
     onModeChange: (DownloadMode) -> Unit,
     onQualityChange: (String) -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
 ) {
     val enoughSpace = freeBytes <= 0L || neededBytes <= freeBytes
 
@@ -636,12 +662,13 @@ private fun DownloadBar(
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             if (download.running) {
                 Text(
-                    text = if (download.total > 0) {
-                        "Downloading • ${download.finished}/${download.total} done"
-                    } else {
-                        "Downloading…"
-                    },
-                    style = MaterialTheme.typography.bodySmall
+                    text =
+                        if (download.total > 0) {
+                            "Downloading • ${download.finished}/${download.total} done"
+                        } else {
+                            "Downloading…"
+                        },
+                    style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
@@ -652,26 +679,26 @@ private fun DownloadBar(
                         } else {
                             0f
                         }
-                    }
+                    },
                 )
                 Spacer(Modifier.height(12.dp))
             } else {
                 Text(
                     text = "Format",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = downloadMode == DownloadMode.AUDIO,
                         onClick = { onModeChange(DownloadMode.AUDIO) },
-                        label = { Text("Audio only") }
+                        label = { Text("Audio only") },
                     )
                     FilterChip(
                         selected = downloadMode == DownloadMode.VIDEO,
                         onClick = { onModeChange(DownloadMode.VIDEO) },
-                        label = { Text("Video") }
+                        label = { Text("Video") },
                     )
                 }
                 if (downloadMode == DownloadMode.VIDEO) {
@@ -679,51 +706,53 @@ private fun DownloadBar(
                     Text(
                         text = "Quality (progressive video+audio)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         listOf("best", "720p", "480p", "360p", "240p", "144p").forEach { q ->
                             FilterChip(
                                 selected = videoQuality == q,
                                 onClick = { onQualityChange(q) },
-                                label = { Text(if (q == "best") "Best" else q) }
+                                label = { Text(if (q == "best") "Best" else q) },
                             )
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = if (selectedCount > 0) {
-                        "$selectedCount selected • ~${formatBytes(neededBytes)} needed"
-                    } else {
-                        "Nothing selected"
-                    },
-                    style = MaterialTheme.typography.bodySmall
+                    text =
+                        if (selectedCount > 0) {
+                            "$selectedCount selected • ~${formatBytes(neededBytes)} needed"
+                        } else {
+                            "Nothing selected"
+                        },
+                    style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = buildString {
-                        append(destination)
-                        if (totalBytes > 0) {
-                            append(" • ")
-                            append(formatBytes(freeBytes))
-                            append(" free of ")
-                            append(formatBytes(totalBytes))
-                        }
-                    },
+                    text =
+                        buildString {
+                            append(destination)
+                            if (totalBytes > 0) {
+                                append(" • ")
+                                append(formatBytes(freeBytes))
+                                append(" free of ")
+                                append(formatBytes(totalBytes))
+                            }
+                        },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (!enoughSpace) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Not enough free space for the selected tracks",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -733,7 +762,7 @@ private fun DownloadBar(
                 Button(
                     onClick = onDownload,
                     enabled = selectedCount > 0 && !download.running && enoughSpace,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null)
                     Spacer(Modifier.width(8.dp))

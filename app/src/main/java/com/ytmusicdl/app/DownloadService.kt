@@ -22,6 +22,7 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -54,13 +55,12 @@ import kotlin.math.max
  * and publishes the finished files into Music/YtMusicDL via MediaStore.
  */
 class DownloadService : Service() {
-
     enum class Status { QUEUED, RUNNING, DONE, FAILED, UNAVAILABLE }
 
     data class ItemProgress(
         val status: Status,
         val progress: Float = 0f,
-        val message: String? = null
+        val message: String? = null,
     )
 
     data class UiState(
@@ -68,7 +68,7 @@ class DownloadService : Service() {
         val total: Int = 0,
         val finished: Int = 0,
         val current: String? = null,
-        val items: Map<String, ItemProgress> = emptyMap()
+        val items: Map<String, ItemProgress> = emptyMap(),
     )
 
     companion object {
@@ -95,16 +95,17 @@ class DownloadService : Service() {
             tracks: List<Track>,
             playlistName: String? = null,
             mode: DownloadMode = DownloadMode.AUDIO,
-            videoQuality: String? = null
+            videoQuality: String? = null,
         ) {
             if (tracks.isEmpty()) return
-            val intent = Intent(context, DownloadService::class.java).apply {
-                action = ACTION_START
-                putExtra(EXTRA_TRACKS, encodeTracks(tracks))
-                putExtra(EXTRA_PLAYLIST_NAME, playlistName)
-                putExtra(EXTRA_MODE, mode.name)
-                putExtra(EXTRA_VIDEO_QUALITY, videoQuality)
-            }
+            val intent =
+                Intent(context, DownloadService::class.java).apply {
+                    action = ACTION_START
+                    putExtra(EXTRA_TRACKS, encodeTracks(tracks))
+                    putExtra(EXTRA_PLAYLIST_NAME, playlistName)
+                    putExtra(EXTRA_MODE, mode.name)
+                    putExtra(EXTRA_VIDEO_QUALITY, videoQuality)
+                }
             ContextCompat.startForegroundService(context, intent)
         }
 
@@ -119,7 +120,7 @@ class DownloadService : Service() {
                         put("artist", track.artist)
                         put("duration", track.durationSeconds)
                         put("thumb", track.thumbnailUrl ?: "")
-                    }
+                    },
                 )
             }
             return array.toString()
@@ -139,8 +140,8 @@ class DownloadService : Service() {
                                 title = o.optString("title"),
                                 artist = o.optString("artist"),
                                 durationSeconds = o.optLong("duration"),
-                                thumbnailUrl = o.optString("thumb").ifBlank { null }
-                            )
+                                thumbnailUrl = o.optString("thumb").ifBlank { null },
+                            ),
                         )
                     }
                 }
@@ -157,18 +158,21 @@ class DownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    getString(R.string.notification_channel_downloads),
-                    NotificationManager.IMPORTANCE_LOW
-                )
-            )
-        }
+        // Notification channels exist at minSdk (26), so no version guard is needed.
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.notification_channel_downloads),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
         if (intent?.action != ACTION_START) {
             stopSelf()
             return START_NOT_STICKY
@@ -179,8 +183,9 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME)
-        val mode = runCatching { DownloadMode.valueOf(intent.getStringExtra(EXTRA_MODE).orEmpty()) }
-            .getOrDefault(DownloadMode.AUDIO)
+        val mode =
+            runCatching { DownloadMode.valueOf(intent.getStringExtra(EXTRA_MODE).orEmpty()) }
+                .getOrDefault(DownloadMode.AUDIO)
         val videoQuality = intent.getStringExtra(EXTRA_VIDEO_QUALITY)
 
         startForeground(
@@ -189,8 +194,8 @@ class DownloadService : Service() {
                 text = "Preparing ${tracks.size} track(s)…",
                 progress = 0,
                 indeterminate = true,
-                ongoing = true
-            )
+                ongoing = true,
+            ),
         )
 
         worker?.cancel()
@@ -202,102 +207,113 @@ class DownloadService : Service() {
         tracks: List<Track>,
         playlistName: String?,
         mode: DownloadMode,
-        videoQuality: String?
+        videoQuality: String?,
     ) {
         val playlistIds = tracks.map { it.videoId }.toSet()
-        val alreadyDownloaded = runCatching {
-            DownloadHistory.existingVideoIds(this, playlistName, tracks, mode)
-        }.getOrDefault(emptySet()).intersect(playlistIds)
+        val alreadyDownloaded =
+            runCatching {
+                DownloadHistory.existingVideoIds(this, playlistName, tracks, mode)
+            }.getOrDefault(emptySet()).intersect(playlistIds)
 
         val pending = tracks.filter { it.videoId !in alreadyDownloaded }
 
-        _state.value = UiState(
-            running = true,
-            total = tracks.size,
-            finished = alreadyDownloaded.size,
-            items = tracks.associate {
-                it.videoId to if (it.videoId in alreadyDownloaded) {
-                    ItemProgress(Status.DONE, 1f)
-                } else {
-                    ItemProgress(Status.QUEUED)
-                }
-            }
-        )
+        _state.value =
+            UiState(
+                running = true,
+                total = tracks.size,
+                finished = alreadyDownloaded.size,
+                items =
+                    tracks.associate {
+                        it.videoId to
+                            if (it.videoId in alreadyDownloaded) {
+                                ItemProgress(Status.DONE, 1f)
+                            } else {
+                                ItemProgress(Status.QUEUED)
+                            }
+                    },
+            )
 
         val gate = Semaphore(MAX_PARALLEL_TRACKS)
         val finished = AtomicInteger(alreadyDownloaded.size)
         val active = AtomicInteger(0)
 
         coroutineScope {
-            pending.map { track ->
-                async {
-                    gate.withPermit {
-                        active.incrementAndGet()
-                        setItem(track.videoId, ItemProgress(Status.RUNNING, 0f))
-                        _state.update { it.copy(current = track.title) }
-                        publishNotification(
-                            text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
-                            progress = overallPercent(tracks.size),
-                            indeterminate = false,
-                            ongoing = true,
-                            force = true
-                        )
-
-                        try {
-                            downloadOne(track, playlistName, mode, videoQuality) { fraction ->
-                                setItem(track.videoId, ItemProgress(Status.RUNNING, fraction))
-                                publishNotification(
-                                    text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
-                                    progress = overallPercent(tracks.size),
-                                    indeterminate = false,
-                                    ongoing = true
-                                )
-                            }
-                            setItem(track.videoId, ItemProgress(Status.DONE, 1f))
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            Log.e(TAG, "Failed to download ${track.title}", t)
-                            val unavailable = t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
-                                (t.message?.contains("not available", ignoreCase = true) == true) ||
-                                (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
-                            setItem(
-                                track.videoId,
-                                ItemProgress(
-                                    if (unavailable) Status.UNAVAILABLE else Status.FAILED,
-                                    0f,
-                                    if (unavailable) "Unavailable on YouTube" else (t.message ?: "Download failed")
-                                )
+            pending
+                .map { track ->
+                    async {
+                        gate.withPermit {
+                            active.incrementAndGet()
+                            setItem(track.videoId, ItemProgress(Status.RUNNING, 0f))
+                            _state.update { it.copy(current = track.title) }
+                            publishNotification(
+                                text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                                progress = overallPercent(tracks.size),
+                                indeterminate = false,
+                                ongoing = true,
+                                force = true,
                             )
-                        } finally {
-                            active.decrementAndGet()
-                        }
 
-                        val done = finished.incrementAndGet()
-                        _state.update { it.copy(finished = done) }
-                        publishNotification(
-                            text = "$done/${tracks.size} done • ${active.get()} downloading",
-                            progress = overallPercent(tracks.size),
-                            indeterminate = false,
-                            ongoing = true,
-                            force = true
-                        )
+                            try {
+                                downloadOne(track, playlistName, mode, videoQuality) { fraction ->
+                                    setItem(track.videoId, ItemProgress(Status.RUNNING, fraction))
+                                    publishNotification(
+                                        text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                                        progress = overallPercent(tracks.size),
+                                        indeterminate = false,
+                                        ongoing = true,
+                                    )
+                                }
+                                setItem(track.videoId, ItemProgress(Status.DONE, 1f))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                Log.e(TAG, "Failed to download ${track.title}", t)
+                                val unavailable =
+                                    t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
+                                        (t.message?.contains("not available", ignoreCase = true) == true) ||
+                                        (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
+                                setItem(
+                                    track.videoId,
+                                    ItemProgress(
+                                        if (unavailable) Status.UNAVAILABLE else Status.FAILED,
+                                        0f,
+                                        if (unavailable) "Unavailable on YouTube" else (t.message ?: "Download failed"),
+                                    ),
+                                )
+                            } finally {
+                                active.decrementAndGet()
+                            }
+
+                            val done = finished.incrementAndGet()
+                            _state.update { it.copy(finished = done) }
+                            publishNotification(
+                                text = "$done/${tracks.size} done • ${active.get()} downloading",
+                                progress = overallPercent(tracks.size),
+                                indeterminate = false,
+                                ongoing = true,
+                                force = true,
+                            )
+                        }
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
         }
 
-        val failed = _state.value.items.values.count { it.status == Status.FAILED }
-        val unavailable = _state.value.items.values.count { it.status == Status.UNAVAILABLE }
+        val failed =
+            _state.value.items.values
+                .count { it.status == Status.FAILED }
+        val unavailable =
+            _state.value.items.values
+                .count { it.status == Status.UNAVAILABLE }
         val saved = pending.size - failed - unavailable
         _state.update { it.copy(running = false, current = null) }
 
-        val parts = buildList {
-            if (saved > 0) add("$saved downloaded")
-            if (alreadyDownloaded.isNotEmpty()) add("${alreadyDownloaded.size} already present")
-            if (unavailable > 0) add("$unavailable unavailable")
-            if (failed > 0) add("$failed failed")
-        }
+        val parts =
+            buildList {
+                if (saved > 0) add("$saved downloaded")
+                if (alreadyDownloaded.isNotEmpty()) add("${alreadyDownloaded.size} already present")
+                if (unavailable > 0) add("$unavailable unavailable")
+                if (failed > 0) add("$failed failed")
+            }
         val summary = parts.joinToString(", ").ifBlank { "Nothing to do" }
 
         publishNotification(
@@ -305,7 +321,7 @@ class DownloadService : Service() {
             progress = 100,
             indeterminate = false,
             ongoing = false,
-            force = true
+            force = true,
         )
 
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -326,7 +342,7 @@ class DownloadService : Service() {
         playlistName: String?,
         mode: DownloadMode,
         videoQuality: String?,
-        onProgress: (Float) -> Unit
+        onProgress: (Float) -> Unit,
     ) {
         var lastError: Throwable? = null
         for (attempt in 0 until MAX_ATTEMPTS) {
@@ -338,9 +354,10 @@ class DownloadService : Service() {
             } catch (t: Throwable) {
                 lastError = t
                 Log.w(TAG, "Attempt ${attempt + 1} failed for ${track.title}", t)
-                val unavailable = t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
-                    (t.message?.contains("not available", ignoreCase = true) == true) ||
-                    (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
+                val unavailable =
+                    t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
+                        (t.message?.contains("not available", ignoreCase = true) == true) ||
+                        (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
                 if (unavailable || attempt >= MAX_ATTEMPTS - 1) break
                 delay(1_500L * (attempt + 1))
             }
@@ -353,7 +370,7 @@ class DownloadService : Service() {
         playlistName: String?,
         mode: DownloadMode,
         videoQuality: String?,
-        onProgress: (Float) -> Unit
+        onProgress: (Float) -> Unit,
     ) {
         val resolved = MusicExtractor.resolve(track.url, mode, videoQuality)
         val title = resolved.title.ifBlank { track.title }
@@ -370,21 +387,26 @@ class DownloadService : Service() {
             if (resolved.isVideo && resolved.audioUrl != null) {
                 val vProgress = AtomicInteger(0)
                 val aProgress = AtomicInteger(0)
+
                 fun report() {
                     val p = (vProgress.get() + aProgress.get()) / 200f * 0.9f
                     onProgress(p.coerceIn(0f, 0.9f))
                 }
                 coroutineScope {
-                    val v = async(Dispatchers.IO) {
-                        FileDownloader.download(resolved.mediaUrl, raw) { p ->
-                            vProgress.set((p * 100).toInt().coerceIn(0, 100)); report()
+                    val v =
+                        async(Dispatchers.IO) {
+                            FileDownloader.download(resolved.mediaUrl, raw) { p ->
+                                vProgress.set((p * 100).toInt().coerceIn(0, 100))
+                                report()
+                            }
                         }
-                    }
-                    val a = async(Dispatchers.IO) {
-                        FileDownloader.download(resolved.audioUrl, rawAudio) { p ->
-                            aProgress.set((p * 100).toInt().coerceIn(0, 100)); report()
+                    val a =
+                        async(Dispatchers.IO) {
+                            FileDownloader.download(resolved.audioUrl, rawAudio) { p ->
+                                aProgress.set((p * 100).toInt().coerceIn(0, 100))
+                                report()
+                            }
                         }
-                    }
                     v.await()
                     a.await()
                 }
@@ -397,15 +419,17 @@ class DownloadService : Service() {
                 if (resolved.isVideo) {
                     publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
                 } else if (extension == "m4a") {
-                    val cover = runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
-                        .getOrNull()
+                    val cover =
+                        runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
+                            .getOrNull()
                     val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
-                    publishedName = if (taggedOk && tagged.exists()) {
-                        publishFile(tagged, fileName, extension, playlistName, false)
-                    } else {
-                        Log.w(TAG, "Publishing ${track.title} without embedded tags")
-                        publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
-                    }
+                    publishedName =
+                        if (taggedOk && tagged.exists()) {
+                            publishFile(tagged, fileName, extension, playlistName, false)
+                        } else {
+                            Log.w(TAG, "Publishing ${track.title} without embedded tags")
+                            publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
+                        }
                 } else {
                     Log.w(TAG, "Track ${track.title} only has a WebM stream; saving without tags")
                     publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
@@ -423,43 +447,52 @@ class DownloadService : Service() {
     }
 
     /** Downloads the cover and re-encodes it to JPEG (thumbnails are often WebP). */
-    private fun downloadCover(thumbnailUrl: String?, videoId: String): ByteArray? {
-        val candidates = buildList {
-            if (!thumbnailUrl.isNullOrBlank()) {
-                add(thumbnailUrl)
-                if (thumbnailUrl.contains("maxresdefault")) {
-                    add(thumbnailUrl.replace("maxresdefault", "hqdefault"))
+    private fun downloadCover(
+        thumbnailUrl: String?,
+        videoId: String,
+    ): ByteArray? {
+        val candidates =
+            buildList {
+                if (!thumbnailUrl.isNullOrBlank()) {
+                    add(thumbnailUrl)
+                    if (thumbnailUrl.contains("maxresdefault")) {
+                        add(thumbnailUrl.replace("maxresdefault", "hqdefault"))
+                    }
                 }
+                add("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg")
+                add("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
             }
-            add("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg")
-            add("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
-        }
 
         var bytes: ByteArray? = null
         for (candidate in candidates.distinct()) {
-            bytes = runCatching {
-                val request = Request.Builder().url(candidate).header("User-Agent", USER_AGENT).build()
-                MusicExtractor.http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) null else response.body?.bytes()
-                }
-            }.getOrNull()
+            bytes =
+                runCatching {
+                    val request =
+                        Request
+                            .Builder()
+                            .url(candidate)
+                            .header("User-Agent", USER_AGENT)
+                            .build()
+                    MusicExtractor.http.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) null else response.body?.bytes()
+                    }
+                }.getOrNull()
             if (bytes != null && bytes.isNotEmpty()) break
         }
         if (bytes == null) return null
 
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         val largestSide = max(bitmap.width, bitmap.height)
-        val scaled = if (largestSide > MAX_COVER_SIDE) {
-            val ratio = MAX_COVER_SIDE.toFloat() / largestSide
-            Bitmap.createScaledBitmap(
-                bitmap,
-                (bitmap.width * ratio).toInt().coerceAtLeast(1),
-                (bitmap.height * ratio).toInt().coerceAtLeast(1),
-                true
-            )
-        } else {
-            bitmap
-        }
+        val scaled =
+            if (largestSide > MAX_COVER_SIDE) {
+                val ratio = MAX_COVER_SIDE.toFloat() / largestSide
+                bitmap.scale(
+                    (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                    (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                )
+            } else {
+                bitmap
+            }
 
         return ByteArrayOutputStream().use { output ->
             scaled.compress(Bitmap.CompressFormat.JPEG, 90, output)
@@ -473,22 +506,24 @@ class DownloadService : Service() {
      * Stores the finished file in the chosen folder. If the user picked a folder through the
      * Storage Access Framework it is written there, otherwise it goes to
      * `Music/<playlist name>` through MediaStore so music players index it.
+     *
+     * Returns the final file name as reported by the storage provider.
      */
-    /** Returns the final file name as reported by the storage provider. */
     private fun publishFile(
         temp: File,
         fileName: String,
         extension: String,
         playlistName: String?,
-        isVideo: Boolean
+        isVideo: Boolean,
     ): String {
-        val mimeType = when {
-            extension == "m4a" -> "audio/mp4"
-            extension == "mp3" -> "audio/mpeg"
-            isVideo && extension == "mp4" -> "video/mp4"
-            isVideo -> "video/webm"
-            else -> "audio/webm"
-        }
+        val mimeType =
+            when {
+                extension == "m4a" -> "audio/mp4"
+                extension == "mp3" -> "audio/mpeg"
+                isVideo && extension == "mp4" -> "video/mp4"
+                isVideo -> "video/webm"
+                else -> "audio/webm"
+            }
         val folder = DownloadSettings.playlistFolder(playlistName)
 
         val tree = DownloadSettings.treeUri(this)
@@ -504,74 +539,80 @@ class DownloadService : Service() {
         temp: File,
         fileName: String,
         mimeType: String,
-        folderName: String?
-    ): String? = runCatching {
-        val root = DocumentFile.fromTreeUri(this, tree) ?: return@runCatching null
-        val folder = if (folderName == null) {
-            root
-        } else {
-            root.findFile(folderName)?.takeIf { it.isDirectory }
-                ?: root.createDirectory(folderName)
-                ?: return@runCatching null
-        }
+        folderName: String?,
+    ): String? =
+        runCatching {
+            val root = DocumentFile.fromTreeUri(this, tree) ?: return@runCatching null
+            val folder =
+                if (folderName == null) {
+                    root
+                } else {
+                    root.findFile(folderName)?.takeIf { it.isDirectory }
+                        ?: root.createDirectory(folderName)
+                        ?: return@runCatching null
+                }
 
-        folder.findFile(fileName)?.delete()
-        val document = folder.createFile(mimeType, fileName) ?: return@runCatching null
-        contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
-            temp.inputStream().use { it.copyTo(output) }
-        } ?: return@runCatching null
-        val finalName = document.name ?: fileName
+            folder.findFile(fileName)?.delete()
+            val document = folder.createFile(mimeType, fileName) ?: return@runCatching null
+            contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
+                temp.inputStream().use { it.copyTo(output) }
+            } ?: return@runCatching null
+            val finalName = document.name ?: fileName
 
-        // Let MediaStore know about the file so music players and cover views pick it up.
-        DownloadSettings.treeFilePath(this, tree)?.let { rootPath ->
-            val written = if (folderName == null) {
-                File(rootPath, finalName)
-            } else {
-                File(File(rootPath, folderName), finalName)
+            // Let MediaStore know about the file so music players and cover views pick it up.
+            DownloadSettings.treeFilePath(this, tree)?.let { rootPath ->
+                val written =
+                    if (folderName == null) {
+                        File(rootPath, finalName)
+                    } else {
+                        File(File(rootPath, folderName), finalName)
+                    }
+                MediaScannerConnection.scanFile(this, arrayOf(written.absolutePath), arrayOf(mimeType), null)
             }
-            MediaScannerConnection.scanFile(this, arrayOf(written.absolutePath), arrayOf(mimeType), null)
+            finalName
+        }.getOrElse { t ->
+            val dest = folderName ?: "selected folder"
+            Log.w(TAG, "Could not write to the selected folder, using Music/$dest", t)
+            null
         }
-        finalName
-    }.getOrElse { t ->
-        val dest = folderName ?: "selected folder"
-        Log.w(TAG, "Could not write to the selected folder, using Music/$dest", t)
-        null
-    }
 
     private fun publishToMediaStore(
         temp: File,
         fileName: String,
         mimeType: String,
         folderName: String?,
-        isVideo: Boolean
+        isVideo: Boolean,
     ): String? {
         // MediaStore only allows video under Movies, so keep video in its own root.
         val rootDir = if (isVideo) "Movies" else DownloadSettings.DEFAULT_ROOT
         val relativePath = if (folderName == null) "$rootDir/" else "$rootDir/$folderName/"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val collection = if (isVideo) {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            } else {
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            }
+            val collection =
+                if (isVideo) {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                }
             val storedPath = relativePath.removeSuffix("/")
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, storedPath)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
+            val values =
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, storedPath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
             val resolver = contentResolver
             // Avoid "name (1).m4a" duplicates when a previous run left the file behind.
             runCatching {
                 resolver.delete(
                     collection,
                     "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
-                    arrayOf(storedPath, fileName)
+                    arrayOf(storedPath, fileName),
                 )
             }
-            val uri: Uri = resolver.insert(collection, values)
-                ?: throw IOException("Could not create MediaStore entry")
+            val uri: Uri =
+                resolver.insert(collection, values)
+                    ?: throw IOException("Could not create MediaStore entry")
             try {
                 resolver.openOutputStream(uri)?.use { output ->
                     temp.inputStream().use { input -> input.copyTo(output) }
@@ -584,19 +625,23 @@ class DownloadService : Service() {
             }
             // MediaStore may append " (1)" or normalize the name on insert.
             return runCatching {
-                resolver.query(
-                    uri,
-                    arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
-                    null, null, null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getString(0) else null
-                }
+                resolver
+                    .query(
+                        uri,
+                        arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
             }.getOrNull() ?: fileName
         } else {
             @Suppress("DEPRECATION")
-            val rootDir = Environment.getExternalStoragePublicDirectory(
-                if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC
-            )
+            val rootDir =
+                Environment.getExternalStoragePublicDirectory(
+                    if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC,
+                )
             val targetDir = if (folderName == null) rootDir else File(rootDir, folderName)
             targetDir.apply { if (!exists()) mkdirs() }
             val target = File(targetDir, fileName)
@@ -605,14 +650,16 @@ class DownloadService : Service() {
                 this,
                 arrayOf(target.absolutePath),
                 arrayOf(mimeType),
-                null
+                null,
             )
             return target.name
         }
     }
 
-
-    private fun setItem(videoId: String, progress: ItemProgress) {
+    private fun setItem(
+        videoId: String,
+        progress: ItemProgress,
+    ) {
         _state.update { state ->
             state.copy(items = state.items + (videoId to progress))
         }
@@ -623,7 +670,7 @@ class DownloadService : Service() {
         progress: Int,
         indeterminate: Boolean,
         ongoing: Boolean,
-        force: Boolean = false
+        force: Boolean = false,
     ) {
         val now = System.currentTimeMillis()
         if (!force && now - lastNotificationAt < 400) return
@@ -636,82 +683,94 @@ class DownloadService : Service() {
      * Muxes a video-only file and an audio-only file into a single container.
      * Output format is inferred from [output] extension (.mp4 -> MPEG4, else WebM).
      */
-    private fun muxVideoAudio(video: File, audio: File, output: File): Boolean = runCatching {
-        val videoExtractor = MediaExtractor()
-        val audioExtractor = MediaExtractor()
-        val format = if (output.extension.equals("webm", ignoreCase = true)) {
-            MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
-        } else {
-            MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
-        }
-        val muxer = MediaMuxer(output.absolutePath, format)
-        try {
-            videoExtractor.setDataSource(video.absolutePath)
-            audioExtractor.setDataSource(audio.absolutePath)
-
-            val vTrack = (0 until videoExtractor.trackCount).firstOrNull { i ->
-                videoExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
-            } ?: throw IOException("No video track in mux input")
-            val aTrack = (0 until audioExtractor.trackCount).firstOrNull { i ->
-                audioExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IOException("No audio track in mux input")
-
-            videoExtractor.selectTrack(vTrack)
-            audioExtractor.selectTrack(aTrack)
-
-            val videoFormat = videoExtractor.getTrackFormat(vTrack)
-            val audioFormat = audioExtractor.getTrackFormat(aTrack)
-            val outVideo = muxer.addTrack(videoFormat)
-            val outAudio = muxer.addTrack(audioFormat)
-
-            videoFormat.getIntegerOrNull(MediaFormat.KEY_ROTATION)?.let { muxer.setOrientationHint(it) }
-            muxer.start()
-
-            val buffer = java.nio.ByteBuffer.allocateDirect(1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-
-            fun copy(extractor: MediaExtractor, outTrack: Int) {
-                while (true) {
-                    info.offset = 0
-                    info.size = extractor.readSampleData(buffer, 0)
-                    if (info.size < 0) break
-                    info.presentationTimeUs = extractor.sampleTime
-                    info.flags = extractor.sampleFlags
-                    muxer.writeSampleData(outTrack, buffer, info)
-                    if (!extractor.advance()) break
+    private fun muxVideoAudio(
+        video: File,
+        audio: File,
+        output: File,
+    ): Boolean =
+        runCatching {
+            val videoExtractor = MediaExtractor()
+            val audioExtractor = MediaExtractor()
+            val format =
+                if (output.extension.equals("webm", ignoreCase = true)) {
+                    MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+                } else {
+                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
                 }
+            val muxer = MediaMuxer(output.absolutePath, format)
+            try {
+                videoExtractor.setDataSource(video.absolutePath)
+                audioExtractor.setDataSource(audio.absolutePath)
+
+                val vTrack =
+                    (0 until videoExtractor.trackCount).firstOrNull { i ->
+                        videoExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                    } ?: throw IOException("No video track in mux input")
+                val aTrack =
+                    (0 until audioExtractor.trackCount).firstOrNull { i ->
+                        audioExtractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                    } ?: throw IOException("No audio track in mux input")
+
+                videoExtractor.selectTrack(vTrack)
+                audioExtractor.selectTrack(aTrack)
+
+                val videoFormat = videoExtractor.getTrackFormat(vTrack)
+                val audioFormat = audioExtractor.getTrackFormat(aTrack)
+                val outVideo = muxer.addTrack(videoFormat)
+                val outAudio = muxer.addTrack(audioFormat)
+
+                videoFormat.getIntegerOrNull(MediaFormat.KEY_ROTATION)?.let { muxer.setOrientationHint(it) }
+                muxer.start()
+
+                val buffer = java.nio.ByteBuffer.allocateDirect(1024 * 1024)
+                val info = MediaCodec.BufferInfo()
+
+                fun copy(
+                    extractor: MediaExtractor,
+                    outTrack: Int,
+                ) {
+                    while (true) {
+                        info.offset = 0
+                        info.size = extractor.readSampleData(buffer, 0)
+                        if (info.size < 0) break
+                        info.presentationTimeUs = extractor.sampleTime
+                        info.flags = mediaCodecFlags(extractor.sampleFlags)
+                        muxer.writeSampleData(outTrack, buffer, info)
+                        if (!extractor.advance()) break
+                    }
+                }
+
+                copy(videoExtractor, outVideo)
+                copy(audioExtractor, outAudio)
+                muxer.stop()
+            } finally {
+                runCatching { muxer.release() }
+                runCatching { videoExtractor.release() }
+                runCatching { audioExtractor.release() }
             }
-
-            copy(videoExtractor, outVideo)
-            copy(audioExtractor, outAudio)
-            muxer.stop()
-        } finally {
-            runCatching { muxer.release() }
-            runCatching { videoExtractor.release() }
-            runCatching { audioExtractor.release() }
+            true
+        }.getOrElse { t ->
+            Log.w(TAG, "Could not mux video+audio", t)
+            output.delete()
+            false
         }
-        true
-    }.getOrElse { t ->
-        Log.w(TAG, "Could not mux video+audio", t)
-        output.delete()
-        false
-    }
 
-    private fun MediaFormat.getIntegerOrNull(key: String): Int? =
-        if (containsKey(key)) runCatching { getInteger(key) }.getOrNull() else null
+    private fun MediaFormat.getIntegerOrNull(key: String): Int? = if (containsKey(key)) runCatching { getInteger(key) }.getOrNull() else null
 
     private fun notification(
         text: String,
         progress: Int,
         indeterminate: Boolean,
-        ongoing: Boolean
+        ongoing: Boolean,
     ): Notification {
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("YT Music DL")
-            .setContentText(text)
-            .setOnlyAlertOnce(true)
-            .setOngoing(ongoing)
+        val builder =
+            NotificationCompat
+                .Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("YT Music DL")
+                .setContentText(text)
+                .setOnlyAlertOnce(true)
+                .setOngoing(ongoing)
 
         if (indeterminate) {
             builder.setProgress(0, 0, true)

@@ -1,5 +1,8 @@
 package com.ytmusicdl.app
 
+import android.media.MediaCodec
+import android.media.MediaExtractor
+
 /** A single track shown in the playlist list. */
 data class Track(
     val videoId: String,
@@ -7,7 +10,7 @@ data class Track(
     val title: String,
     val artist: String,
     val durationSeconds: Long,
-    val thumbnailUrl: String?
+    val thumbnailUrl: String?,
 )
 
 data class PlaylistResult(
@@ -15,7 +18,7 @@ data class PlaylistResult(
     val owner: String? = null,
     val tracks: List<Track>,
     /** Subfolder name inside the selected destination; null means save directly in it. */
-    val folderName: String? = name
+    val folderName: String? = name,
 )
 
 enum class DownloadMode { AUDIO, VIDEO }
@@ -30,7 +33,7 @@ data class ResolvedTrack(
     val durationSeconds: Long,
     val isVideo: Boolean = false,
     /** When set, [mediaUrl] is video-only and must be muxed with this audio stream. */
-    val audioUrl: String? = null
+    val audioUrl: String? = null,
 )
 
 internal fun cleanArtist(name: String?): String {
@@ -42,23 +45,38 @@ internal fun cleanArtist(name: String?): String {
     }
 }
 
-internal fun videoIdFromUrl(url: String): String {
-    return when {
+internal fun videoIdFromUrl(url: String): String =
+    when {
         url.contains("v=") -> url.substringAfter("v=").substringBefore("&")
         url.contains("youtu.be/") -> url.substringAfter("youtu.be/").substringBefore("?")
         else -> url.substringAfterLast("/")
     }
-}
 
 /** Filesystem-safe track file name (without extension). */
 internal fun sanitizeFileName(name: String): String {
-    val cleaned = name
-        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .trim('.')
+    val cleaned =
+        name
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
     val limited = if (cleaned.length > 120) cleaned.take(120).trim() else cleaned
     return limited.ifBlank { "track" }
+}
+
+/**
+ * MediaExtractor and MediaCodec define different flag constants with overlapping
+ * values; translate explicitly so lint and future API changes cannot mix them up.
+ */
+internal fun mediaCodecFlags(sampleFlags: Int): Int {
+    var flags = 0
+    if (sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+        flags = flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+    }
+    if (sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME != 0) {
+        flags = flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+    }
+    return flags
 }
 
 /**
@@ -66,13 +84,14 @@ internal fun sanitizeFileName(name: String): String {
  * fetches. Saved file names are left untouched; this only affects recognition.
  */
 internal fun canonicalName(name: String): String {
-    val unescaped = name
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
+    val unescaped =
+        name
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
     val normalized = java.text.Normalizer.normalize(unescaped, java.text.Normalizer.Form.NFC)
     return normalized.lowercase().replace(Regex("\\s+"), " ").trim()
 }
