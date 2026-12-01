@@ -89,7 +89,7 @@ object DownloadSettings {
         if (playlistName == null) return null
         val cleaned =
             playlistName
-                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                .replace(Regex("""[\\/:*?"<>|]"""), "_")
                 .replace(Regex("\\s+"), " ")
                 .trim()
                 .trim('.')

@@ -13,7 +13,8 @@
 - Playlist downloads save under `<selected folder>/<playlist name>/`.
 - Mode-aware downloaded checkmarks (audio/video tracked separately).
 - Chunked parallel downloads with resume; single-stream retry/resume on resets.
-- CI/CD builds APK on push and publishes GitHub releases.
+- CI/CD runs unit tests, lint (debug/release), ktlint, detekt; builds APK and publishes GitHub releases.
+- Build tooling: AGP 9.5.0, Gradle 9.9.3 (wrapper).
 
 ## Build
 - `./build_apk.sh`
@@ -32,6 +33,10 @@
 | Mode-aware checkmarks | Done | Download history records mode; UI refreshes on mode switch. |
 | Original audio selection fix | Done | Preferred ORIGINAL audio track type over dubbed tracks. |
 | Download resilience | Done | Keep chunk `.parts` on transient failures; single-stream Range resume/retries; parallel adaptive A/V download. |
+| Download detection/publish hardening | Done | Mode-keyed history, canonical name matching, sync history writes, stale prune, actual provider filename recording, MediaStore audio->Music/video->Movies. |
+| QA/static analysis in CI | Done | Android lint debug/release clean, ktlint, detekt, QA report artifacts; GitHub Actions updated to Node 24-compatible versions. |
+| Gradle/AGP upgrade | Done | Upgraded wrapper 8.13->8.14.8->9.9.3; migrated AGP 8.13.2->9.5.0 with AGP 9 built-in Kotlin (removed `org.jetbrains.kotlin.android`). Full QA build and device smoke tests passed. |
+| Unit tests baseline | Done | Added JUnit 4 test setup and `ModelsTest` covering `sanitizeFileName`, `playlistFolder`, `canonicalName`, and `videoIdFromUrl`. |
 
 ## Experiments / Findings
 - **Unplayable YouTube tracks:** Some tracks return `UNPLAYABLE` with no audio streams across clients; treated as unavailable, not app failure.

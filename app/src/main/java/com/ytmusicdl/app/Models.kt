@@ -56,7 +56,7 @@ internal fun videoIdFromUrl(url: String): String =
 internal fun sanitizeFileName(name: String): String {
     val cleaned =
         name
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
             .replace(Regex("\\s+"), " ")
             .trim()
             .trim('.')
