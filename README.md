@@ -1,74 +1,26 @@
 # YT Music DL
 
-A small Android app that downloads audio tracks from a YouTube Music / YouTube playlist and embeds proper metadata (song title, artist, album artist, cover art) before saving to the device.
+Android app for downloading **audio or video** from YouTube / YouTube Music links, with metadata, parallel downloads, resume, and playlist management.
 
-## Status
+> Personal-use tool. Only download content you have rights to. See [Limitations](#limitations--notes).
 
-Tested on a Samsung SM-M346B (Galaxy M34, Android 16 / SDK 36) connected over ADB.
-
-- Playlist: `https://music.youtube.com/playlist?list=PLLjKkGgqACF3RywAjUp_5ngZn4-LrShfL`
-- 380 tracks discovered, thumbnails shown, per-track selection.
-- Downloads go by default to `Music/<playlist name>/` as `Artist - Title.m4a` (e.g. `Music/yoyoyo1/`), or to any folder picked with the system folder chooser.
-- Each file contains:
-  - `©nam` (title), `©ART` (artist), `aART` (album artist), `©cmt` (comment)
-  - `covr` embedded JPEG cover (max 1000 px side)
-  - valid AAC audio, verified with `afinfo` and mutagen
-- Unavailable / DRM-protected tracks are marked as failed and skipped.
-- Repeat runs detect tracks that already exist in the destination, show a green check and skip them automatically.
-- The selection bar shows the estimated size of the selected tracks next to the destination volume's free space.
-
-A 3-track test run (2 playable + 1 unavailable) finished in ~15 s including the playlist fetch, using 3 parallel track downloads.
-
-## Features
-
-- Paste a YouTube Music or YouTube playlist URL and fetch all pages of the playlist.
-- Thumbnail list with checkboxes, select all / clear, duration.
-- **Parallel downloads**: up to 3 tracks at once, and each track is fetched over 4 HTTP range connections when the server supports it. This works around per-connection throttling and keeps a fast link busy.
-- Background downloads in a foreground service with an overall progress notification and a partial wake lock. Downloads keep running with the app in the background or the screen off (verified on Android 16).
-- Downloaded tracks show a green check in the trailing status slot and stay unselected. The leading checkbox keeps its fixed 48 dp slot, so downloaded and pending rows line up exactly.
-- Automatic retry (re-resolves the audio URL) on transient HTTP 403 / connection aborts, plus per-chunk retries.
-- **Folder picker**: choose any destination through the Storage Access Framework (phone storage or SD card). The playlist name is created automatically as a subfolder (`<chosen folder>/<playlist name>/`). The folder permission is persisted across restarts.
-- The destination row shows which volume is used (`Phone/...` or `SD card/...`).
-- **Already-downloaded detection**: files published by the app are recorded, and on the next fetch the destination is checked. Matching tracks get a green check, are unselected and skipped. Tracks downloaded before history existed are matched by their `Artist - Title` file name, or by title alone (so a hand-copied `chinatown!.mp3` is recognised).
-- **Saved playlists (library)**: every fetched playlist is remembered (URL, name, owner, destination). A library page sits to the right of the main screen — open it with the book icon or by swiping. Each entry is shown as `owner/name` (e.g. `UTKU ACAR/yoyoyo1`). Tapping one re-fetches the playlist (so newly added tracks appear and removed ones disappear from the list) while restoring the destination folder that was used for it. Deleting an entry only removes it from the library; downloaded files stay on disk.
-- **Space check**: the bottom bar estimates the size of the selected tracks (~128 kbps AAC plus cover) and shows it next to the volume's free/total space, e.g. `376 selected • ~1.5 GB needed` / `46.8 GB free of 105.5 GB`. The download button is disabled when the selection does not fit.
-- When the chosen folder is on device storage the files are also handed to MediaStore, so music players and cover views index them.
-- Optional automation hook for ADB:
-  ```
-  adb shell am start -n com.ytmusicdl.app/.MainActivity \
-    -e playlist "https://music.youtube.com/playlist?list=..." \
-    --ei autodownload 3
-  ```
-
-## How it works
-
-1. **Metadata + stream discovery**: [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) fetches the playlist, track info and the direct audio stream URLs.
-2. **Download**: a range probe determines the stream size. If ranges are supported, the file is split into four byte ranges downloaded concurrently with OkHttp into one chunk file per range; otherwise it falls back to a single streaming connection. Up to three tracks run at the same time. Chunk files are assembled into the final file once all ranges are complete, so an interrupted track resumes where it stopped instead of restarting (see below).
-3. **Container normalisation**: YouTube now serves fragmented MP4 (`moov` + `moof/mdat`). The app remuxes the AAC track to a regular MP4 with `MediaMuxer`, which writes `moov` at the end of the file.
-4. **Tagging**: `Mp4Tagger` appends an iTunes-style `udta/meta/ilst` atom (title, artist, album artist, comment, cover) to the `moov` box. Because `moov` is last, no audio offsets shift. The stray `moov/meta` box MediaMuxer emits is removed, otherwise tag readers (mutagen, Android media scanner) ignore the tags.
-5. **Publish**: files are written to the chosen SAF folder, or inserted into MediaStore under `Music/<playlist name>` with `IS_PENDING` and released when complete. Any stale entry with the same name is removed first so no `(1)` duplicates accumulate.
-6. **Skip on repeat runs**: a small history records each published video ID and file name. Before a run, the destination folder is listed once (MediaStore query or SAF listing), files are matched against the history (and against `Artist - Title` or the title alone as a fallback), and matches are marked downloaded and excluded from the queue.
-9. **Unavailable tracks**: some YouTube entries (often auto-generated "Topic" videos) return `UNPLAYABLE` with no audio stream. The app detects this, stops retrying, and shows a greyed-out "Unavailable on YouTube" icon and message instead of a red failure. The track is excluded from the downloaded count.
-7. **Resume**: each range keeps its own `chunk_N` file in the app cache next to the track. The next attempt asks each range for the bytes it does not have yet and appends them. Killing the app or losing the network mid-track therefore only costs the bytes that were in flight; a 3 MB track interrupted at ~1.7 MB resumed from 1.67 MB and kept 55% of the data.
-8. **Library**: saved playlists are stored in `saved_playlists.json` in app storage (URL, name, owner, destination tree URI/name, timestamp). The library page is a second page in a `HorizontalPager`; swiping or the top-bar icon moves between main and library.
-
-## Build
+## Quick Start (Build APK)
 
 ### Requirements
 
-- JDK 17
-- Android SDK with **platform 36** and **build-tools 36.0.0** (or compatible 36.x)
-- `ANDROID_HOME` or `ANDROID_SDK_ROOT` set to your SDK path (or `local.properties` with `sdk.dir=...`)
+- **JDK 17**
+- **Android SDK**: platform `36` + build-tools `36.0.0` (or compatible 36.x)
+- `ANDROID_HOME` or `ANDROID_SDK_ROOT` set (or `local.properties` with `sdk.dir=...`)
 
-### Quick build (script)
+### One-command build
 
 ```bash
 ./build_apk.sh
 ```
 
-The script checks for Java/Android SDK, runs `./gradlew assembleDebug`, and prints the APK path:
+Output APK:
 
-```
+```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -80,27 +32,94 @@ export ANDROID_HOME=$HOME/Library/Android/sdk   # adjust for your system
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`local.properties` contains the local SDK path and is git-ignored.
+## Download Prebuilt APK
 
-## Limitations / notes
+GitHub Actions builds a debug APK on every push and publishes it as a release asset:
 
-- This is a personal-use tool. Downloading content from YouTube may violate YouTube's Terms of Service and/or copyright law; only download content you have the rights to.
-- Age-restricted, members-only or region-blocked videos cannot be resolved without authentication.
-- Android's folder chooser refuses some top-level folders (for example the root of `Download`); pick or create a subfolder instead.
-- Tracks that only expose a WebM/Opus stream are saved without embedded tags.
-- NewPipeExtractor is GPLv3; if you redistribute this app, it must comply with GPLv3.
+- **Releases:** https://github.com/hyperionsolitude/YT_Downloadroider/releases
+- **Actions:** https://github.com/hyperionsolitude/YT_Downloadroider/actions
 
-## Project layout
+## Features
 
+### Download modes
+- **Audio only** (default): downloads best available audio stream (prefers M4A), remuxes/tags M4A with title, artist, album artist, comment, and cover art.
+- **Video**: downloads progressive video+audio when available; falls back to adaptive video-only + audio and muxes locally.
+- **Quality selection (video):** Best, 720p, 480p, 360p, 240p, 144p.
+- **Original audio preferred:** selects `ORIGINAL` audio track over auto-dubbed tracks when YouTube provides multiple audio languages.
+
+### Links supported
+- **Playlist links:** fetches all playlist pages and shows selectable tracks.
+- **Single video links:** downloads sound-only/video as a single item; saved directly in the selected destination folder (no playlist subfolder).
+
+### Reliability & speed
+- **Parallel track downloads:** up to 3 tracks at once.
+- **Chunked range downloads:** 4 HTTP range connections per stream when supported.
+- **Resume:** interrupted chunked downloads resume from `.parts`; single-stream downloads retry with `Range` when possible.
+- **Retries:** transient download failures are retried; unavailable/UNPLAYABLE tracks are marked unavailable and skipped.
+- **Foreground service:** downloads continue in background with progress notification.
+
+### Library & storage
+- **Folder picker (SAF):** choose phone/SD card destination; permission persisted.
+- **Auto subfolder for playlists:** `<selected folder>/<playlist name>/`.
+- **Single video:** saved directly in selected folder.
+- **Already-downloaded detection:** mode-aware checkmarks (audio/video tracked separately), filename fallback matching.
+- **Saved playlists:** reopenable library with destination remembered.
+- **Space estimate:** shows estimated size needed vs free/total space.
+
+## How to Use
+
+1. Paste a **YouTube/YouTube Music playlist or video URL**.
+2. Tap **Fetch link**.
+3. Choose **Audio only** or **Video** (and quality for video).
+4. Select tracks and tap **Download**.
+5. Use **Change/Reset** to pick destination folder. For playlists, the app creates a playlist subfolder automatically.
+
+### ADB hook (optional)
+
+```bash
+adb shell am start -n com.ytmusicdl.app/.MainActivity \
+  -e playlist "https://music.youtube.com/playlist?list=..." \
+  --ei autodownload 3
 ```
+
+## CI/CD
+
+Workflow: `.github/workflows/android-release.yml`
+
+- Triggers on **every push** and **manual dispatch**
+- Builds debug APK using JDK 17 + Android SDK 36
+- Uploads APK artifact
+- Creates a GitHub release with the APK attached
+
+## How It Works (Brief)
+
+- **NewPipeExtractor** resolves playlist/video metadata and stream URLs.
+- **FileDownloader** uses range probes, parallel chunked downloads, and resume.
+- **DownloadService** manages foreground queue, retries, publishing, and history.
+- **Mp4Tagger** remuxes M4A to regular MP4 and writes iTunes-style metadata/cover.
+- **MediaStore/SAF** publish files to the selected destination and make them visible to players.
+
+## Project Layout
+
+```text
 app/src/main/java/com/ytmusicdl/app/
-  MainActivity.kt      Compose UI + folder picker
-  MainViewModel.kt     UI state + playlist fetch
-  MusicExtractor.kt    NewPipeExtractor wrapper (playlist, resolve audio)
+  MainActivity.kt      Compose UI, folder picker, download controls
+  MainViewModel.kt     UI state, fetch, mode/selection
+  MusicExtractor.kt    NewPipeExtractor wrapper, stream selection
   OkHttpDownloader.kt  NewPipe downloader implementation
-  FileDownloader.kt    Parallel range download with single-stream fallback
-  DownloadService.kt   Foreground service, parallel queue, publishing
-  DownloadSettings.kt  Destination folder preference, volume label, space
-  DownloadHistory.kt   Downloaded-track detection and skip logic
-  Mp4Tagger.kt         MediaMuxer remux + MP4 metadata writer
+  FileDownloader.kt    Chunked/resumable HTTP download
+  DownloadService.kt   Foreground service, queue, publish, mux
+  DownloadSettings.kt  Destination, space estimate, paths
+  DownloadHistory.kt   Mode-aware downloaded detection
+  PlaylistLibrary.kt   Saved playlists
+  Mp4Tagger.kt         M4A remux + metadata tags
+  Models.kt            Data models/helpers
 ```
+
+## Limitations / Notes
+
+- Downloading YouTube content may violate YouTube Terms of Service and/or copyright law; use only for content you have rights to.
+- Age-restricted, members-only, or region-blocked videos may fail without authentication.
+- Some top-level SAF folders (e.g. root of `Download`) may be restricted; pick/create a subfolder.
+- Video mode uses progressive streams when available, otherwise adaptive mux; codec/container compatibility depends on Android `MediaMuxer`.
+- NewPipeExtractor is GPLv3; redistribution must comply with GPLv3.
