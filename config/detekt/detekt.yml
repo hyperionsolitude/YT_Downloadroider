@@ -28,6 +28,9 @@ complexity:
     allowedConstructorParameters: 8
   TooManyFunctions:
     active: false
+  LargeClass:
+    active: true
+    allowedLines: 1000
   CyclomaticComplexMethod:
     active: true
     allowedComplexity: 40
