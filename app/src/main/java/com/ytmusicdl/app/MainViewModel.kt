@@ -1,10 +1,12 @@
 package com.ytmusicdl.app
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +41,11 @@ class MainViewModel(
     val download: StateFlow<DownloadService.UiState> = DownloadService.state
 
     private val uiCacheFile: File = File(application.cacheDir, "ui_state.json")
+    private var persistJob: Job? = null
+    private var taskId: Int = 0
+    private var restored = false
 
     init {
-        restoreUiState()
         // One-time cleanup of history entries whose files were deleted externally.
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -248,46 +252,75 @@ class MainViewModel(
         return picked.size
     }
 
-    private fun persistUiState() {
-        val snapshot = _ui.value
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val json =
-                    JSONObject().apply {
-                        put("url", snapshot.url)
-                        put("playlistName", snapshot.playlistName)
-                        put("playlistOwner", snapshot.playlistOwner)
-                        put("downloadFolder", snapshot.downloadFolder)
-                        put("downloadMode", snapshot.downloadMode.name)
-                        put("videoQuality", snapshot.videoQuality)
-                        put("selected", JSONArray(snapshot.selected.toList()))
-                        put(
-                            "tracks",
-                            JSONArray().apply {
-                                snapshot.tracks.forEach { track ->
-                                    put(
-                                        JSONObject().apply {
-                                            put("videoId", track.videoId)
-                                            put("url", track.url)
-                                            put("title", track.title)
-                                            put("artist", track.artist)
-                                            put("durationSeconds", track.durationSeconds)
-                                            put("thumbnailUrl", track.thumbnailUrl)
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                    }
-                uiCacheFile.writeText(json.toString())
-            }
+    /**
+     * Restores the previous session only when the same task survived, i.e. the process was
+     * killed by the system (standby / low memory). If the user swiped the app away or pressed
+     * back, Android removes the task and the next launch gets a fresh task id, so we start clean.
+     */
+    fun restoreForTask(currentTaskId: Int) {
+        taskId = currentTaskId
+        if (restored) return
+        restored = true
+        val json = readSnapshot() ?: return
+        val storedTaskId = json.optInt("taskId", 0)
+        val savedElapsed = json.optLong("savedElapsed", 0L)
+        val rebooted = savedElapsed > 0 && SystemClock.elapsedRealtime() < savedElapsed
+        val sameTask = storedTaskId == 0 || storedTaskId == currentTaskId
+        if (rebooted || (!sameTask && !DownloadService.state.value.running)) {
+            runCatching { uiCacheFile.delete() }
+            return
         }
+        applySnapshot(json)
+        if (_ui.value.tracks.isNotEmpty()) refreshDownloaded()
     }
 
-    private fun restoreUiState() {
+    private fun persistUiState() {
+        val snapshot = _ui.value
+        persistJob?.cancel()
+        persistJob =
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val json =
+                        JSONObject().apply {
+                            put("taskId", taskId)
+                            put("savedElapsed", SystemClock.elapsedRealtime())
+                            put("url", snapshot.url)
+                            put("playlistName", snapshot.playlistName)
+                            put("playlistOwner", snapshot.playlistOwner)
+                            put("downloadFolder", snapshot.downloadFolder)
+                            put("downloadMode", snapshot.downloadMode.name)
+                            put("videoQuality", snapshot.videoQuality)
+                            put("selected", JSONArray(snapshot.selected.toList()))
+                            put(
+                                "tracks",
+                                JSONArray().apply {
+                                    snapshot.tracks.forEach { track ->
+                                        put(
+                                            JSONObject().apply {
+                                                put("videoId", track.videoId)
+                                                put("url", track.url)
+                                                put("title", track.title)
+                                                put("artist", track.artist)
+                                                put("durationSeconds", track.durationSeconds)
+                                                put("thumbnailUrl", track.thumbnailUrl)
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    uiCacheFile.writeText(json.toString())
+                }
+            }
+    }
+
+    private fun readSnapshot(): JSONObject? =
         runCatching {
-            if (!uiCacheFile.exists()) return
-            val json = JSONObject(uiCacheFile.readText())
+            if (uiCacheFile.exists()) JSONObject(uiCacheFile.readText()) else null
+        }.getOrNull()
+
+    private fun applySnapshot(json: JSONObject) {
+        runCatching {
             val tracksJson = json.optJSONArray("tracks") ?: JSONArray()
             val tracks =
                 buildList {

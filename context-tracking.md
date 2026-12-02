@@ -39,6 +39,7 @@
 | Unit tests baseline | Done | Added JUnit 4 test setup and `ModelsTest` covering `sanitizeFileName`, `playlistFolder`, `canonicalName`, and `videoIdFromUrl`. |
 | Orientation refetch fix | Done | Guarded `MainActivity` playlist intent hook with `savedInstanceState == null` to avoid unnecessary refetch on config changes. |
 | Cross-mode checkmark/permission fix | Done | Tagged `DownloadService` progress with `DownloadMode` and filtered UI progress by current mode; added `READ_MEDIA_AUDIO/VIDEO` and `READ_EXTERNAL_STORAGE` (max 32) for MediaStore existing-file detection. |
+| Session restore semantics + notification reopen | Done | UI snapshot is restored only when the same Android task survived (system kill/standby); user swipe-away/back removes the task, so the next launch starts clean. Notification now has a single-top `contentIntent` that resumes the existing activity with live download state. |
 | HarmonyOS smoke test | Done | Verified on HUAWEI DBY-W09 (HarmonyOS 3.0 / EMUI 13, Android 12 SDK 31): playlist fetch, single audio download/tagging, single 144p video download, orientation no-refetch, and cross-mode checkmark behavior passed. |
 
 ## Experiments / Findings
@@ -48,6 +49,7 @@
 - **Download recognition mismatch:** Filename/history mismatches can leave files on disk unrecognized. Title-only fallback and history reconciliation help; verify destination scan carefully after history changes.
 - **Cross-mode progress bleed:** `DownloadService` progress was keyed by `videoId` only; DONE state from one mode could show as downloaded in another. Fix: include `DownloadMode` in `ItemProgress` and filter by current mode in UI.
 - **MediaStore scan permissions:** On scoped storage (API 29+), existing-file detection needs read media permissions; missing `READ_EXTERNAL_STORAGE`/`READ_MEDIA_*` caused empty MediaStore scans. SAF/DocumentFile detection unaffected.
+- **User-close detection:** Samsung One UI (Android 16) kills the process on swipe-away without calling `Activity.onDestroy` or `Service.onTaskRemoved`, so callback-based clearing failed. Reliable signal: persist the activity `taskId` with the snapshot and restore only when the same task id is present next launch (a system kill keeps the task; swipe/back removes it). A monotonic `SystemClock.elapsedRealtime()` stamp guards against task-id reuse after reboot. Verified on SM-M346B: `am kill` restores, recents swipe/back starts fresh.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).

@@ -89,6 +89,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Same task id means the process died by system kill; a new task means the user
+        // swiped the app away or pressed back, so the old session is dropped.
+        viewModel.restoreForTask(taskId)
         enableEdgeToEdge()
         setContent {
             AppTheme {

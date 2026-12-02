@@ -3,6 +3,7 @@ package com.ytmusicdl.app
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.ContentValues
 import android.content.Context
@@ -769,12 +770,22 @@ class DownloadService : Service() {
         indeterminate: Boolean,
         ongoing: Boolean,
     ): Notification {
+        val contentIntent =
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
         val builder =
             NotificationCompat
                 .Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle("YT Music DL")
                 .setContentText(text)
+                .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
                 .setOngoing(ongoing)
 
