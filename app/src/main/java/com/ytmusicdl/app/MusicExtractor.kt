@@ -199,7 +199,8 @@ object MusicExtractor {
     suspend fun fetchVideo(url: String): PlaylistResult =
         withContext(Dispatchers.IO) {
             init()
-            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+            val normalizedUrl = normalizeWatchUrl(url)
+            val info = StreamInfo.getInfo(ServiceList.YouTube, normalizedUrl)
             val id = videoIdFromUrl(info.url?.takeIf { it.isNotBlank() } ?: url)
             val thumb = info.thumbnails.maxByOrNull { it.width.toLong() * it.height }?.url
             val channel = cleanArtist(info.uploaderName).ifBlank { "Unknown channel" }
@@ -228,6 +229,21 @@ object MusicExtractor {
         val lower = url.lowercase()
         return lower.contains("list=") ||
             lower.contains("/playlist")
+    }
+
+    private fun normalizeWatchUrl(url: String): String {
+        val trimmed = url.trim()
+        val id = videoIdFromUrl(trimmed)
+        if (id.isNotBlank() && id != trimmed.substringAfterLast("/") && !id.contains("/")) {
+            return "https://www.youtube.com/watch?v=$id"
+        }
+        return when {
+            trimmed.startsWith("https://music.youtube.com/", ignoreCase = true) ->
+                trimmed.replaceFirst(Regex("^https://music\\.youtube\\.com/", RegexOption.IGNORE_CASE), "https://www.youtube.com/")
+            trimmed.startsWith("http://music.youtube.com/", ignoreCase = true) ->
+                trimmed.replaceFirst(Regex("^http://music\\.youtube\\.com/", RegexOption.IGNORE_CASE), "https://www.youtube.com/")
+            else -> trimmed
+        }
     }
 
     private fun StreamInfoItem.toTrack(): Track? {
