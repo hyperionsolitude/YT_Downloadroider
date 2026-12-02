@@ -93,5 +93,7 @@ internal fun canonicalName(name: String): String {
             .replace("&lt;", "<")
             .replace("&gt;", ">")
     val normalized = java.text.Normalizer.normalize(unescaped, java.text.Normalizer.Form.NFC)
-    return normalized.lowercase().replace(Regex("\\s+"), " ").trim()
+    // \p{Z} covers Unicode separators such as the ideographic space (U+3000) and
+    // non-breaking space that appear in some YouTube Music titles.
+    return normalized.lowercase().replace(Regex("[\\s\\p{Z}]+"), " ").trim()
 }

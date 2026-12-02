@@ -44,6 +44,12 @@ class ModelsTest {
     }
 
     @Test
+    fun canonicalName_normalizesUnicodeSeparators() {
+        assertEquals("bay city", canonicalName("BAY\u3000CITY"))
+        assertEquals("two words", canonicalName("two\u00a0words"))
+    }
+
+    @Test
     fun videoIdFromUrl_extractsFromCommonUrlForms() {
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://youtu.be/dQw4w9WgXcQ"))
