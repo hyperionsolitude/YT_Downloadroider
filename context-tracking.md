@@ -14,7 +14,7 @@
 - Mode-aware downloaded checkmarks (audio/video tracked separately).
 - Chunked parallel downloads with resume; single-stream retry/resume on resets.
 - CI/CD runs unit tests, lint (debug/release), ktlint, detekt; builds APK and publishes GitHub releases.
-- Build tooling: AGP 9.5.0, Gradle 9.9.3 (wrapper).
+- Build tooling: AGP 9.5.0, Gradle 9.9.3 (wrapper), compile/target SDK 37.
 
 ## Build
 - `./build_apk.sh`
@@ -42,6 +42,7 @@
 | Session restore semantics + notification reopen | Done | UI snapshot is restored only when the same Android task survived (system kill/standby); user swipe-away/back removes the task, so the next launch starts clean. Notification now has a single-top `contentIntent` that resumes the existing activity with live download state. |
 | HarmonyOS smoke test | Done | Verified on HUAWEI DBY-W09 (HarmonyOS 3.0 / EMUI 13, Android 12 SDK 31): playlist fetch, single audio download/tagging, single 144p video download, orientation no-refetch, and cross-mode checkmark behavior passed. |
 | Existing-file recognition fallback | Done | Added a conservative title/artist similarity pass plus Unicode separator normalization, so files downloaded before the history existed are recognised even when NewPipe exposes the YouTube channel name instead of the song artist. Exact full-name matches always take priority; ambiguous candidates are rejected. |
+| QA warning cleanup | Done | Cleared lint/QA warnings: upgraded to compile/target SDK 37, added `READ_MEDIA_VISUAL_USER_SELECTED` for Android 14 selected-photos access, bumped lifecycle Compose deps to 2.11.1, kept `libandroidx.graphics.path.so` debug symbols to silence strip warning, enabled Gradle configuration cache, and updated build script/README/CI SDK versions. Full QA and device smoke checks passed. |
 
 ## Experiments / Findings
 - **Unplayable YouTube tracks:** Some tracks return `UNPLAYABLE` with no audio streams across clients; treated as unavailable, not app failure.

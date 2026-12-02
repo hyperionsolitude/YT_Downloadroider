@@ -18,7 +18,7 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [[ -z "$SDK" || ! -d "$SDK" ]]; then
   echo "Android SDK not found." >&2
   echo "Set ANDROID_HOME or ANDROID_SDK_ROOT to your Android SDK path." >&2
-  echo "Required: JDK 17, Android platform 36, build-tools 36." >&2
+  echo "Required: JDK 17, Android platform 37, build-tools 37." >&2
   exit 1
 fi
 

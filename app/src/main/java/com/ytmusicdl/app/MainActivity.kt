@@ -197,6 +197,9 @@ private fun MainScreen(viewModel: MainViewModel) {
                     add(Manifest.permission.READ_MEDIA_AUDIO)
                     add(Manifest.permission.READ_MEDIA_VIDEO)
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                }
                 if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
                     add(Manifest.permission.READ_EXTERNAL_STORAGE)
                 }
