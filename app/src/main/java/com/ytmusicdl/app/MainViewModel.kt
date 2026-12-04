@@ -23,6 +23,7 @@ class MainViewModel(
     data class UiState(
         val url: String = "",
         val loading: Boolean = false,
+        val checkingDownloads: Boolean = false,
         val error: String? = null,
         val playlistName: String? = null,
         val playlistOwner: String? = null,
@@ -64,7 +65,7 @@ class MainViewModel(
         if (url.isBlank() || _ui.value.loading) return
 
         viewModelScope.launch {
-            _ui.update { it.copy(loading = true, error = null) }
+            _ui.update { it.copy(loading = true, checkingDownloads = false, error = null) }
             try {
                 val result =
                     if (MusicExtractor.isPlaylistUrl(url)) {
@@ -72,6 +73,20 @@ class MainViewModel(
                     } else {
                         MusicExtractor.fetchVideo(url)
                     }
+                // Show tracks immediately, then scan for already-downloaded files.
+                _ui.update {
+                    it.copy(
+                        loading = false,
+                        checkingDownloads = result.tracks.isNotEmpty(),
+                        playlistName = result.name,
+                        playlistOwner = result.owner,
+                        downloadFolder = result.folderName,
+                        tracks = result.tracks,
+                        downloaded = emptySet(),
+                        selected = result.tracks.map { track -> track.videoId }.toSet(),
+                        error = if (result.tracks.isEmpty()) "No playable tracks found" else null,
+                    )
+                }
                 val downloaded =
                     withContext(Dispatchers.IO) {
                         runCatching {
@@ -85,18 +100,13 @@ class MainViewModel(
                     }
                 _ui.update {
                     it.copy(
-                        loading = false,
-                        playlistName = result.name,
-                        playlistOwner = result.owner,
-                        downloadFolder = result.folderName,
-                        tracks = result.tracks,
+                        checkingDownloads = false,
                         downloaded = downloaded,
                         selected =
-                            result.tracks
+                            it.tracks
                                 .filter { track -> track.videoId !in downloaded }
                                 .map { track -> track.videoId }
                                 .toSet(),
-                        error = if (result.tracks.isEmpty()) "No playable tracks found" else null,
                     )
                 }
 
@@ -138,6 +148,7 @@ class MainViewModel(
                 _ui.update {
                     it.copy(
                         loading = false,
+                        checkingDownloads = false,
                         error = t.message ?: "Could not load the link",
                     )
                 }
@@ -164,6 +175,7 @@ class MainViewModel(
         val state = _ui.value
         if (state.playlistName == null) return
         viewModelScope.launch {
+            _ui.update { it.copy(checkingDownloads = true) }
             val downloaded =
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -172,6 +184,7 @@ class MainViewModel(
                 }
             _ui.update {
                 it.copy(
+                    checkingDownloads = false,
                     downloaded = downloaded,
                     selected =
                         it.tracks
@@ -182,6 +195,20 @@ class MainViewModel(
             }
             persistUiState()
         }
+    }
+
+    /** Lets the user rename the playlist/folder before downloading. */
+    fun setPlaylistName(name: String) {
+        val clean = name.trim().ifBlank { return }
+        _ui.update { state ->
+            state.copy(
+                playlistName = clean,
+                // Keep downloads grouped under the chosen name (single-video stays folder-less).
+                downloadFolder = if (state.downloadFolder != null || state.tracks.size > 1) clean else state.downloadFolder,
+            )
+        }
+        persistUiState()
+        refreshDownloaded()
     }
 
     /** Persists a new destination for an already-saved playlist. */

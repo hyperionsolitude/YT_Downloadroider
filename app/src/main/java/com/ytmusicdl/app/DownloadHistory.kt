@@ -56,25 +56,18 @@ object DownloadHistory {
         val mode: DownloadMode,
     )
 
+    private data class PresentMedia(
+        val name: String,
+        val durationSeconds: Long? = null,
+    )
+
     private data class PresentFile(
         val name: String,
         val canonicalBase: String,
         val titleTokens: Set<String>,
         val artistTokens: Set<String>,
         val artistCompact: String,
-    )
-
-    private data class ScoredFile(
-        val score: Double,
-        val titleScore: Double,
-        val artistScore: Double,
-        val file: PresentFile,
-    )
-
-    private data class MatchProposal(
-        val track: Track,
-        val fileName: String,
-        val score: Double,
+        val durationSeconds: Long? = null,
     )
 
     internal data class NameMatchScore(
@@ -169,18 +162,21 @@ object DownloadHistory {
         mode: DownloadMode = DownloadMode.AUDIO,
     ): Set<String> {
         val folder = DownloadSettings.playlistFolder(playlistName)
-        val presentNames =
+        val presentMedia =
             runCatching { namesInDestination(context, folder, mode) }
-                .getOrDefault(emptySet())
-        if (presentNames.isEmpty()) {
+                .getOrDefault(emptyList())
+        if (presentMedia.isEmpty()) {
             Log.d(TAG, "Destination folder '$folder' has no files; nothing can be recognized")
             return emptySet()
         }
 
         // Canonical keys absorb naming drift between separate metadata fetches:
         // HTML entities, Unicode composition, separators and letter case.
-        val presentByKey = presentNames.associateBy { canonicalName(it) }
-        val presentFiles = presentNames.map { presentFile(it) }
+        val presentNames = presentMedia.map { it.name }.toSet()
+        val presentByKey = presentMedia.associateBy { canonicalName(it.name) }
+        val presentFiles = presentMedia.map { presentFile(it) }
+        val presentFileByName = presentFiles.associateBy { it.name }
+        val trackById = tracks.associateBy { it.videoId }
         val entries = readEntries(context)
         val wanted = tracks.takeIf { it.isNotEmpty() }?.map { it.videoId }?.toSet()
         val downloaded = mutableSetOf<String>()
@@ -194,9 +190,14 @@ object DownloadHistory {
                 if (entry.fileName in presentNames) {
                     entry.fileName
                 } else {
-                    presentByKey[canonicalName(entry.fileName)]
+                    presentByKey[canonicalName(entry.fileName)]?.name
                 }
             if (actual != null && modeMatchesFile(mode, actual)) {
+                val track = trackById[videoId]
+                val pf = presentFileByName[actual]
+                if (track != null && pf != null && !isHistoryEntryPlausible(track, pf)) {
+                    return@forEach
+                }
                 downloaded += videoId
                 claimed += actual
             }
@@ -209,7 +210,7 @@ object DownloadHistory {
                 if (track.videoId in downloaded) return@forEach
                 val expected = canonicalName(sanitizeFileName("${track.artist} - ${track.title}"))
                 val titleOnly = canonicalName(sanitizeFileName(track.title))
-                val match = findNameMatch(presentFiles, expected, titleOnly, claimed, mode)
+                val match = findNameMatch(presentFiles, expected, titleOnly, claimed, mode, track.durationSeconds)
                 if (match != null) {
                     downloaded += track.videoId
                     claimed += match
@@ -228,6 +229,15 @@ object DownloadHistory {
         // Persist the real file names so later lookups do not depend on naming again.
         recordAll(context, newMatches)
         Log.d(TAG, "folder='$folder' files=${presentNames.size} history=${entries.size} recognized=${downloaded.size}")
+        if (pendingTracks.isNotEmpty()) {
+            val sample =
+                pendingTracks.take(5).joinToString(" || ") { t ->
+                    val expected = canonicalName(sanitizeFileName("${t.artist} - ${t.title}"))
+                    "${t.title} [${t.durationSeconds}s] -> expected='$expected'"
+                }
+            Log.d(TAG, "unmatched sample: $sample")
+            Log.d(TAG, "present sample: ${presentFiles.take(5).joinToString(" || ") { "${it.name} [${it.durationSeconds}s]" }}")
+        }
         return downloaded
     }
 
@@ -249,11 +259,44 @@ object DownloadHistory {
         titleOnly: String,
         claimed: Set<String>,
         mode: DownloadMode,
+        trackDurationSeconds: Long? = null,
     ): String? {
-        val candidates = presentFiles.filter { it.name !in claimed && modeMatchesFile(mode, it.name) }
+        val candidates =
+            presentFiles.filter {
+                it.name !in claimed &&
+                    modeMatchesFile(mode, it.name) &&
+                    durationMatches(trackDurationSeconds, it.durationSeconds)
+            }
         return candidates.firstOrNull { it.canonicalBase == expected }?.name
             ?: candidates.firstOrNull { titleOnly.isNotBlank() && it.canonicalBase == titleOnly }?.name
             ?: candidates.firstOrNull { matchesPrefix(it.canonicalBase, expected, titleOnly) }?.name
+    }
+
+    private fun durationMatches(
+        trackSeconds: Long?,
+        fileSeconds: Long?,
+    ): Boolean {
+        val t = trackSeconds?.takeIf { it > 0 } ?: return true
+        val f = fileSeconds?.takeIf { it > 0 } ?: return true
+        val diff = kotlin.math.abs(t - f)
+        val tolerance = maxOf(4L, (maxOf(t, f) * 0.08).toLong())
+        return diff <= tolerance
+    }
+
+    private fun isHistoryEntryPlausible(
+        track: Track,
+        file: PresentFile,
+    ): Boolean {
+        if (!durationMatches(track.durationSeconds, file.durationSeconds)) return false
+        val titleTokens = tokensOf(track.title)
+        val artistTokens = tokensOf(track.artist)
+        val artistCompact = compactOf(track.artist)
+        val score = nameMatchScore(file.titleTokens, file.artistTokens, file.artistCompact, titleTokens, artistTokens, artistCompact)
+        if (score.artistScore >= FUZZY_ARTIST_HINT) return true
+        val common = file.titleTokens.count { it in titleTokens }
+        val trackCoverage = if (titleTokens.isEmpty()) 1.0 else common.toDouble() / titleTokens.size
+        val fileCoverage = if (file.titleTokens.isEmpty()) 1.0 else common.toDouble() / file.titleTokens.size
+        return trackCoverage >= 0.5 && fileCoverage >= 0.5
     }
 
     private fun matchesPrefix(
@@ -265,9 +308,9 @@ object DownloadHistory {
             (titleOnly.isNotBlank() && base.startsWith("$titleOnly ("))
 
     /**
-     * Conservative fuzzy pass for files whose names came from a different metadata
-     * fetch than the playlist (extra featured artists, missing "(feat. ...)" and so
-     * on). It only accepts a unique best candidate with a clear margin.
+     * Exact normalized match for files not covered by history/filename equality.
+     * Matches only when normalized title+artist tokens are identical and duration
+     * matches (when duration is available).
      */
     private fun matchBySimilarity(
         presentFiles: List<PresentFile>,
@@ -278,54 +321,25 @@ object DownloadHistory {
         val available = presentFiles.filter { it.name !in claimed && modeMatchesFile(mode, it.name) }
         if (tracks.isEmpty() || available.isEmpty()) return emptyList()
 
-        val proposals =
-            tracks.mapNotNull { track ->
-                val titleTokens = tokensOf(track.title)
-                val artistTokens = tokensOf(track.artist)
-                val artistCompact = compactOf(track.artist)
-                val scored =
-                    available
-                        .map { file ->
-                            val score =
-                                nameMatchScore(
-                                    file.titleTokens,
-                                    file.artistTokens,
-                                    file.artistCompact,
-                                    titleTokens,
-                                    artistTokens,
-                                    artistCompact,
-                                )
-                            ScoredFile(score.score, score.titleScore, score.artistScore, file)
-                        }.sortedWith(compareByDescending<ScoredFile> { it.score }.thenBy { it.file.name })
-                val top = scored.first()
-                val margin = top.score - (scored.getOrNull(1)?.score ?: 0.0)
-                if (isConfidentMatch(top, margin, track.title)) {
-                    MatchProposal(track, top.file.name, top.score)
-                } else {
-                    null
-                }
-            }
-
-        val taken = mutableSetOf<String>()
         val matches = mutableListOf<Pair<Track, String>>()
-        proposals.sortedByDescending { it.score }.forEach { proposal ->
-            if (taken.add(proposal.fileName)) matches += proposal.track to proposal.fileName
+        val taken = mutableSetOf<String>()
+        tracks.forEach { track ->
+            val titleTokens = tokensOf(track.title)
+            val artistTokens = tokensOf(track.artist)
+            if (titleTokens.isEmpty()) return@forEach
+            val candidates =
+                available.filter { file ->
+                    file.name !in taken &&
+                        file.titleTokens == titleTokens &&
+                        file.artistTokens == artistTokens &&
+                        durationMatches(track.durationSeconds, file.durationSeconds)
+                }
+            val file = candidates.singleOrNull() ?: return@forEach
+            taken += file.name
+            matches += track to file.name
         }
         return matches
     }
-
-    private fun isConfidentMatch(
-        candidate: ScoredFile,
-        margin: Double,
-        trackTitle: String,
-    ): Boolean =
-        isConfidentNameMatch(
-            score = candidate.score,
-            titleScore = candidate.titleScore,
-            artistScore = candidate.artistScore,
-            margin = margin,
-            trackTitle = trackTitle,
-        )
 
     /**
      * Accepts either a strong artist match, or an exact distinctive title even when
@@ -338,26 +352,35 @@ object DownloadHistory {
         artistScore: Double,
         margin: Double,
         trackTitle: String,
+        titleTokensIdentical: Boolean = true,
     ): Boolean {
         if (titleScore < FUZZY_MIN_TITLE_SCORE) return false
         if (margin < FUZZY_MIN_MARGIN) return false
         val titleTokens = tokensOf(trackTitle)
-        val distinctive = titleTokens.size >= 2 || trackTitle.length >= 10
-        if (titleScore >= 0.999 && distinctive) return true
+        // Short/common titles (e.g. "NO FEAR", "You") can collide across different songs.
+        // Require a more distinctive title before allowing a no-artist title-only match.
+        val distinctive =
+            titleTokens.size >= 3 ||
+                (titleTokens.size >= 2 && trackTitle.length >= 8) ||
+                trackTitle.length >= 12
+        // Title-only exception is only safe when the title tokens are identical
+        // (not just a one-way containment like "Fear" inside "NO FEAR").
+        if (titleScore >= 0.999 && distinctive && titleTokensIdentical) return true
         if (score < FUZZY_MIN_SCORE) return false
         return artistScore >= FUZZY_ARTIST_HINT
     }
 
-    private fun presentFile(name: String): PresentFile {
-        val base = fileBaseName(name)
+    private fun presentFile(media: PresentMedia): PresentFile {
+        val base = fileBaseName(media.name)
         val artist = if (base.contains(ARTIST_SEPARATOR)) base.substringBeforeLast(ARTIST_SEPARATOR) else ""
         val title = if (base.contains(ARTIST_SEPARATOR)) base.substringAfterLast(ARTIST_SEPARATOR) else base
         return PresentFile(
-            name = name,
+            name = media.name,
             canonicalBase = canonicalName(base),
             titleTokens = tokensOf(title),
             artistTokens = tokensOf(artist),
             artistCompact = compactOf(artist),
+            durationSeconds = media.durationSeconds,
         )
     }
 
@@ -465,18 +488,26 @@ object DownloadHistory {
         context: Context,
         folder: String?,
         mode: DownloadMode,
-    ): Set<String> {
+    ): List<PresentMedia> {
         val tree = DownloadSettings.treeUri(context)
         if (tree != null) {
-            val root = DocumentFile.fromTreeUri(context, tree) ?: return emptySet()
-            val dir = if (folder == null) root else root.findFile(folder)?.takeIf { it.isDirectory } ?: return emptySet()
-            return dir.listFiles().mapNotNull { it.name }.toSet()
+            val root = DocumentFile.fromTreeUri(context, tree) ?: return emptyList()
+            val dir = if (folder == null) root else root.findFile(folder)?.takeIf { it.isDirectory } ?: return emptyList()
+            // Skip per-file metadata reads (slow on SAF). Name/history matching is used.
+            return dir.listFiles().mapNotNull { file ->
+                val name = file.name ?: return@mapNotNull null
+                PresentMedia(name = name, durationSeconds = null)
+            }
         }
 
-        val names = mutableSetOf<String>()
+        val items = linkedMapOf<String, Long?>()
         val root = if (mode == DownloadMode.VIDEO) "Movies" else DownloadSettings.DEFAULT_ROOT
         val relativePath = if (folder == null) "$root/" else "$root/$folder/"
-        val projection = arrayOf(MediaStore.Files.FileColumns.DISPLAY_NAME)
+        val projection =
+            arrayOf(
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.DURATION,
+            )
         val selection = "${MediaStore.Files.FileColumns.RELATIVE_PATH} = ?"
         val args = arrayOf(relativePath)
         context.contentResolver
@@ -487,12 +518,16 @@ object DownloadHistory {
                 args,
                 null,
             )?.use { cursor ->
-                val column = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                val durCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DURATION)
                 while (cursor.moveToNext()) {
-                    cursor.getString(column)?.let { names += it }
+                    val name = cursor.getString(nameCol) ?: continue
+                    val durationMs = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else null
+                    val seconds = durationMs?.takeIf { it > 0 }?.div(1000)
+                    items[name] = seconds ?: items[name]
                 }
             }
-        return names
+        return items.map { (name, durationSeconds) -> PresentMedia(name, durationSeconds) }
     }
 
     private fun readEntries(context: Context): MutableMap<String, Entry> {

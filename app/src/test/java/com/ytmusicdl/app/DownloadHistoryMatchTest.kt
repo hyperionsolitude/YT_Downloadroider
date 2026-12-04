@@ -97,6 +97,21 @@ class DownloadHistoryMatchTest {
     }
 
     @Test
+    fun shortSameTitleDifferentSong_rejectedWithoutArtistMatch() {
+        // Real bug: "NO FEAR" (SAPFIR MADE IT, 1:03) in a different playlist was
+        // falsely matched to a same-titled file already in the yoyoyo1 folder.
+        val accepted =
+            DownloadHistory.isConfidentNameMatch(
+                score = 0.7,
+                titleScore = 1.0,
+                artistScore = 0.0,
+                margin = 0.4,
+                trackTitle = "NO FEAR",
+            )
+        assertFalse(accepted)
+    }
+
+    @Test
     fun ambiguousCandidate_rejectedEvenWithExactTitle() {
         val accepted =
             DownloadHistory.isConfidentNameMatch(

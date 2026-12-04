@@ -39,9 +39,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -151,6 +153,8 @@ private fun MainScreen(viewModel: MainViewModel) {
     var customDestination by remember {
         mutableStateOf(DownloadSettings.treeUri(context) != null)
     }
+    var showRename by remember { mutableStateOf(false) }
+    var renameValue by remember { mutableStateOf("") }
 
     val folderLauncher =
         rememberLauncherForActivityResult(
@@ -174,7 +178,7 @@ private fun MainScreen(viewModel: MainViewModel) {
             }
         }
 
-    LaunchedEffect(state.playlistName) {
+    LaunchedEffect(state.playlistName, state.downloadFolder) {
         destination = DownloadSettings.displayPath(context, state.downloadFolder)
     }
 
@@ -360,18 +364,36 @@ private fun MainScreen(viewModel: MainViewModel) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = state.playlistName ?: "Playlist",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = state.playlistName ?: "Playlist",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                renameValue = state.playlistName.orEmpty()
+                                                showRename = true
+                                            },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Rename playlist",
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text =
                                             buildString {
                                                 append("${state.tracks.size} tracks • ${state.selected.size} selected")
-                                                if (state.downloaded.isNotEmpty()) {
-                                                    append(" • ${state.downloaded.size} downloaded")
+                                                if (state.checkingDownloads) {
+                                                    append(" • checking already downloaded files…")
+                                                } else {
+                                                    append(" • ${state.downloaded.size} already downloaded")
                                                 }
                                             },
                                         style = MaterialTheme.typography.bodySmall,
@@ -419,6 +441,33 @@ private fun MainScreen(viewModel: MainViewModel) {
                                     )
                                 }
                             }
+                        }
+
+                        if (showRename) {
+                            AlertDialog(
+                                onDismissRequest = { showRename = false },
+                                title = { Text("Playlist name") },
+                                text = {
+                                    OutlinedTextField(
+                                        value = renameValue,
+                                        onValueChange = { renameValue = it },
+                                        singleLine = true,
+                                        label = { Text("Name used for the download folder") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.setPlaylistName(renameValue)
+                                            showRename = false
+                                        },
+                                    ) { Text("Save") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showRename = false }) { Text("Cancel") }
+                                },
+                            )
                         }
                     } // page 0 column
                 1 ->
