@@ -9,7 +9,7 @@ Android app for downloading **audio or video** from YouTube / YouTube Music link
 ### Requirements
 
 - **JDK 17**
-- **Android SDK**: platform `36` + build-tools `36.0.0` (or compatible 36.x)
+- **Android SDK**: platform `android-37.2` + build-tools `37.0.0`
 - `ANDROID_HOME` or `ANDROID_SDK_ROOT` set (or `local.properties` with `sdk.dir=...`)
 
 ### One-command build
@@ -62,7 +62,8 @@ GitHub Actions builds a debug APK on every push and publishes it as a release as
 - **Folder picker (SAF):** choose phone/SD card destination; permission persisted.
 - **Auto subfolder for playlists:** `<selected folder>/<playlist name>/`.
 - **Single video:** saved directly in selected folder.
-- **Already-downloaded detection:** mode-aware checkmarks (audio/video tracked separately), filename fallback matching.
+- **Rename before download:** edit the playlist/folder name after fetching.
+- **Already-downloaded detection:** mode-aware (audio/video tracked separately) using download history plus exact normalized title/artist/filename matching (duration-checked when available); shows checking status and downloaded count.
 - **Saved playlists:** reopenable library with destination remembered.
 - **Space estimate:** shows estimated size needed vs free/total space.
 
@@ -70,9 +71,10 @@ GitHub Actions builds a debug APK on every push and publishes it as a release as
 
 1. Paste a **YouTube/YouTube Music playlist or video URL**.
 2. Tap **Fetch link**.
-3. Choose **Audio only** or **Video** (and quality for video).
-4. Select tracks and tap **Download**.
-5. Use **Change/Reset** to pick destination folder. For playlists, the app creates a playlist subfolder automatically.
+3. (Optional) Rename the playlist/folder name before downloading.
+4. Choose **Audio only** or **Video** (and quality for video).
+5. Select tracks and tap **Download** (already-downloaded tracks are detected and shown).
+6. Use **Change/Reset** to pick destination folder. For playlists, the app creates a playlist subfolder automatically.
 
 ### ADB hook (optional)
 
@@ -87,7 +89,7 @@ adb shell am start -n com.ytmusicdl.app/.MainActivity \
 Workflow: `.github/workflows/android-release.yml`
 
 - Triggers on **pushes affecting app/build/workflow/Gradle paths** and **manual dispatch**
-- Builds debug APK using JDK 17 + Android SDK 37
+- Builds debug APK using JDK 17 + Android SDK 37.2
 - Uploads APK artifact
 - Creates a GitHub release with the APK attached
 
