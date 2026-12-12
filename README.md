@@ -52,8 +52,9 @@ GitHub Actions builds a minified release APK (debug-signed for direct install) a
 - **Single video links:** downloads sound-only/video as a single item; saved directly in the selected destination folder (no playlist subfolder).
 
 ### Reliability & speed
-- **Parallel track downloads:** up to 3 tracks at once.
+- **Parallel track downloads:** configurable (default 3, up to device CPU core limit).
 - **Chunked range downloads:** 4 HTTP range connections per stream when supported.
+- **Pause/Resume/Stop controls:** pause keeps partial temp files for resume; stop cancels and clears incomplete temp files (completed downloads stay).
 - **Resume:** interrupted chunked downloads resume from `.parts`; single-stream downloads retry with `Range` when possible.
 - **Retries:** transient download failures are retried; unavailable/UNPLAYABLE tracks are marked unavailable and skipped.
 - **Foreground service:** downloads continue in background with progress notification.
