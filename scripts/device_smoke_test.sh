@@ -392,9 +392,13 @@ sleep 1
 assert_text "Quality (progressive video+audio)" 10
 tap_text "360p"
 sleep 1
+assert_text "Download 1 track(s)" 10
 screenshot "video-mode"
 
 # --- start download, pause, resume, stop ---
+if has_text "Download 0 track(s)"; then
+  fail "Track already marked downloaded before smoke download (stale test artifact?)"
+fi
 tap_text "Download 1 track(s)"
 if wait_for_text "Pause" 20; then
   screenshot "downloading"
