@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,7 @@ class MainViewModel(
 
     private val uiCacheFile: File = File(application.cacheDir, "ui_state.json")
     private var persistJob: Job? = null
+    private var fetchJob: Job? = null
     private var taskId: Int = 0
     private var restored = false
 
@@ -71,98 +73,104 @@ class MainViewModel(
 
     fun fetch(autoDownloadFirst: Int = 0) {
         val url = _ui.value.url.trim()
-        if (url.isBlank() || _ui.value.loading) return
+        if (url.isBlank()) return
+        if (_ui.value.loading) {
+            fetchJob?.cancel()
+        }
 
-        viewModelScope.launch {
-            _ui.update { it.copy(loading = true, checkingDownloads = false, error = null) }
-            try {
-                val result =
-                    if (MusicExtractor.isPlaylistUrl(url)) {
-                        MusicExtractor.fetchPlaylist(url)
-                    } else {
-                        MusicExtractor.fetchVideo(url)
+        fetchJob =
+            viewModelScope.launch {
+                _ui.update { it.copy(loading = true, checkingDownloads = false, error = null) }
+                try {
+                    val result =
+                        if (MusicExtractor.isPlaylistUrl(url)) {
+                            MusicExtractor.fetchPlaylist(url)
+                        } else {
+                            MusicExtractor.fetchVideo(url)
+                        }
+                    // Show tracks immediately, then scan for already-downloaded files.
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            checkingDownloads = result.tracks.isNotEmpty(),
+                            playlistName = result.name,
+                            playlistOwner = result.owner,
+                            downloadFolder = result.folderName,
+                            tracks = result.tracks,
+                            downloaded = emptySet(),
+                            selected = result.tracks.map { track -> track.videoId }.toSet(),
+                            error = if (result.tracks.isEmpty()) "No playable tracks found" else null,
+                        )
                     }
-                // Show tracks immediately, then scan for already-downloaded files.
-                _ui.update {
-                    it.copy(
-                        loading = false,
-                        checkingDownloads = result.tracks.isNotEmpty(),
-                        playlistName = result.name,
-                        playlistOwner = result.owner,
-                        downloadFolder = result.folderName,
-                        tracks = result.tracks,
-                        downloaded = emptySet(),
-                        selected = result.tracks.map { track -> track.videoId }.toSet(),
-                        error = if (result.tracks.isEmpty()) "No playable tracks found" else null,
-                    )
-                }
-                val downloaded =
+                    val downloaded =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                DownloadHistory.existingVideoIds(
+                                    getApplication(),
+                                    result.folderName,
+                                    result.tracks,
+                                    _ui.value.downloadMode,
+                                )
+                            }.getOrDefault(emptySet())
+                        }
+                    _ui.update {
+                        it.copy(
+                            checkingDownloads = false,
+                            downloaded = downloaded,
+                            selected =
+                                it.tracks
+                                    .filter { track -> track.videoId !in downloaded }
+                                    .map { track -> track.videoId }
+                                    .toSet(),
+                        )
+                    }
+
+                    // Remember this playlist (with the destination currently in use) so it can be
+                    // reopened later from the library page.
                     withContext(Dispatchers.IO) {
-                        runCatching {
-                            DownloadHistory.existingVideoIds(
-                                getApplication(),
-                                result.folderName,
-                                result.tracks,
-                                _ui.value.downloadMode,
-                            )
-                        }.getOrDefault(emptySet())
-                    }
-                _ui.update {
-                    it.copy(
-                        checkingDownloads = false,
-                        downloaded = downloaded,
-                        selected =
-                            it.tracks
-                                .filter { track -> track.videoId !in downloaded }
-                                .map { track -> track.videoId }
-                                .toSet(),
-                    )
-                }
-
-                // Remember this playlist (with the destination currently in use) so it can be
-                // reopened later from the library page.
-                withContext(Dispatchers.IO) {
-                    val dest = DownloadSettings.currentDestination(getApplication())
-                    PlaylistLibrary.save(
-                        getApplication(),
-                        SavedPlaylist(
-                            url = url,
-                            name = result.name,
-                            owner = result.owner,
-                            treeUri = dest.first,
-                            treeName = dest.second,
-                            savedAt = System.currentTimeMillis(),
-                        ),
-                    )
-                }
-                _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(getApplication())) }
-                persistUiState()
-
-                if (autoDownloadFirst > 0 && result.tracks.isNotEmpty()) {
-                    val pending =
-                        result.tracks
-                            .filter { it.videoId !in downloaded }
-                            .take(autoDownloadFirst)
-                    if (pending.isNotEmpty()) {
-                        DownloadService.start(
+                        val dest = DownloadSettings.currentDestination(getApplication())
+                        PlaylistLibrary.save(
                             getApplication(),
-                            pending,
-                            result.folderName,
-                            _ui.value.downloadMode,
-                            _ui.value.videoQuality,
+                            SavedPlaylist(
+                                url = url,
+                                name = result.name,
+                                owner = result.owner,
+                                treeUri = dest.first,
+                                treeName = dest.second,
+                                savedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                    _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(getApplication())) }
+                    persistUiState()
+
+                    if (autoDownloadFirst > 0 && result.tracks.isNotEmpty()) {
+                        val pending =
+                            result.tracks
+                                .filter { it.videoId !in downloaded }
+                                .take(autoDownloadFirst)
+                        if (pending.isNotEmpty()) {
+                            DownloadService.start(
+                                getApplication(),
+                                pending,
+                                result.folderName,
+                                _ui.value.downloadMode,
+                                _ui.value.videoQuality,
+                            )
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            checkingDownloads = false,
+                            error = t.message ?: "Could not load the link",
                         )
                     }
                 }
-            } catch (t: Throwable) {
-                _ui.update {
-                    it.copy(
-                        loading = false,
-                        checkingDownloads = false,
-                        error = t.message ?: "Could not load the link",
-                    )
-                }
             }
-        }
     }
 
     /** Opens a previously saved playlist, restoring its destination folder. */
