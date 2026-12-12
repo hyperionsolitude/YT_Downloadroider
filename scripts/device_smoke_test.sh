@@ -384,6 +384,7 @@ wake_device
 ash "am start -n $ACTIVITY -e playlist '$TEST_URL'" >/dev/null 2>&1 || fail "failed to launch with playlist extra"
 assert_text "Me at the zoo" 45
 assert_text "Download 1 track(s)" 20
+assert_text "Simultaneous downloads" 10
 screenshot "fetched"
 
 # --- mode switch (video) ---
