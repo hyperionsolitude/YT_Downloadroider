@@ -52,6 +52,7 @@ class ModelsTest {
     @Test
     fun videoIdFromUrl_extractsFromCommonUrlForms() {
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://youtu.be/dQw4w9WgXcQ"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("dQw4w9WgXcQ"))
     }
