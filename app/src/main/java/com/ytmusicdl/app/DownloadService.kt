@@ -57,7 +57,7 @@ import kotlin.math.max
  * and publishes the finished files into Music/YtMusicDL via MediaStore.
  */
 class DownloadService : Service() {
-    enum class Status { QUEUED, RUNNING, DONE, FAILED, UNAVAILABLE }
+    enum class Status { QUEUED, RUNNING, DONE, FAILED, UNAVAILABLE, PAUSED, CANCELED }
 
     data class ItemProgress(
         val status: Status,
@@ -68,6 +68,7 @@ class DownloadService : Service() {
 
     data class UiState(
         val running: Boolean = false,
+        val paused: Boolean = false,
         val total: Int = 0,
         val finished: Int = 0,
         val current: String? = null,
@@ -77,6 +78,9 @@ class DownloadService : Service() {
     companion object {
         private const val TAG = "DownloadService"
         const val ACTION_START = "com.ytmusicdl.app.action.START_DOWNLOADS"
+        const val ACTION_PAUSE = "com.ytmusicdl.app.action.PAUSE_DOWNLOADS"
+        const val ACTION_RESUME = "com.ytmusicdl.app.action.RESUME_DOWNLOADS"
+        const val ACTION_STOP = "com.ytmusicdl.app.action.STOP_DOWNLOADS"
         const val EXTRA_TRACKS = "extra_tracks"
         const val EXTRA_PLAYLIST_NAME = "extra_playlist_name"
         const val EXTRA_MODE = "extra_mode"
@@ -93,6 +97,14 @@ class DownloadService : Service() {
         private val _state = MutableStateFlow(UiState())
         val state: StateFlow<UiState> = _state.asStateFlow()
 
+        @Volatile private var lastTracks: List<Track> = emptyList()
+
+        @Volatile private var lastPlaylistName: String? = null
+
+        @Volatile private var lastMode: DownloadMode = DownloadMode.AUDIO
+
+        @Volatile private var lastVideoQuality: String? = null
+
         fun start(
             context: Context,
             tracks: List<Track>,
@@ -101,6 +113,10 @@ class DownloadService : Service() {
             videoQuality: String? = null,
         ) {
             if (tracks.isEmpty()) return
+            lastTracks = tracks
+            lastPlaylistName = playlistName
+            lastMode = mode
+            lastVideoQuality = videoQuality
             val intent =
                 Intent(context, DownloadService::class.java).apply {
                     action = ACTION_START
@@ -110,6 +126,32 @@ class DownloadService : Service() {
                     putExtra(EXTRA_VIDEO_QUALITY, videoQuality)
                 }
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun pause(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DownloadService::class.java).apply { action = ACTION_PAUSE },
+            )
+        }
+
+        fun resume(context: Context) {
+            val intent =
+                Intent(context, DownloadService::class.java).apply {
+                    action = ACTION_RESUME
+                    putExtra(EXTRA_TRACKS, encodeTracks(lastTracks))
+                    putExtra(EXTRA_PLAYLIST_NAME, lastPlaylistName)
+                    putExtra(EXTRA_MODE, lastMode.name)
+                    putExtra(EXTRA_VIDEO_QUALITY, lastVideoQuality)
+                }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, DownloadService::class.java).apply { action = ACTION_STOP },
+            )
         }
 
         private fun encodeTracks(tracks: List<Track>): String {
@@ -172,19 +214,37 @@ class DownloadService : Service() {
         )
     }
 
+    @Volatile private var pausedByUser = false
+
+    @Volatile private var stoppedByUser = false
+    private var activeTracks: List<Track> = emptyList()
+
     override fun onStartCommand(
         intent: Intent?,
         flags: Int,
         startId: Int,
     ): Int {
-        if (intent?.action != ACTION_START) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_START -> startQueue(intent, resume = false)
+            ACTION_RESUME -> startQueue(intent, resume = true)
+            ACTION_PAUSE -> pauseQueue()
+            ACTION_STOP -> stopQueue()
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
+        return START_NOT_STICKY
+    }
+
+    private fun startQueue(
+        intent: Intent,
+        resume: Boolean,
+    ) {
         val tracks = decodeTracks(intent.getStringExtra(EXTRA_TRACKS))
         if (tracks.isEmpty()) {
-            stopSelf()
-            return START_NOT_STICKY
+            if (!resume) stopSelf()
+            return
         }
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME)
         val mode =
@@ -192,20 +252,112 @@ class DownloadService : Service() {
                 .getOrDefault(DownloadMode.AUDIO)
         val videoQuality = intent.getStringExtra(EXTRA_VIDEO_QUALITY)
 
+        activeTracks = tracks
+        pausedByUser = false
+        stoppedByUser = false
+        if (!resume) {
+            // Fresh start: clear any stale partial temp files for these tracks.
+            cleanupTempFiles(tracks)
+        }
+
         acquireWakeLock()
         startForeground(
             NOTIFICATION_ID,
             notification(
-                text = "Preparing ${tracks.size} track(s)…",
-                progress = 0,
-                indeterminate = true,
+                text = if (resume) "Resuming downloads…" else "Preparing ${tracks.size} track(s)…",
+                progress = overallPercent(tracks.size),
+                indeterminate = !resume,
                 ongoing = true,
             ),
         )
 
         worker?.cancel()
-        worker = scope.launch { runQueue(tracks, playlistName, mode, videoQuality) }
-        return START_NOT_STICKY
+        worker = scope.launch { runQueue(tracks, playlistName, mode, videoQuality, resume) }
+    }
+
+    private fun pauseQueue() {
+        if (!_state.value.running || _state.value.paused) return
+        pausedByUser = true
+        worker?.cancel()
+        _state.update { state ->
+            state.copy(
+                running = true,
+                paused = true,
+                current = null,
+                items =
+                    state.items.mapValues { (_, item) ->
+                        if (item.status == Status.RUNNING || item.status == Status.QUEUED) {
+                            item.copy(status = Status.PAUSED, message = "Paused")
+                        } else {
+                            item
+                        }
+                    },
+            )
+        }
+        releaseWakeLock()
+        publishNotification(
+            text = "Paused • ${_state.value.finished}/${_state.value.total} done",
+            progress = overallPercent(_state.value.total),
+            indeterminate = false,
+            ongoing = false,
+            force = true,
+        )
+    }
+
+    private fun stopQueue() {
+        val tracks = activeTracks.ifEmpty { lastTracks }
+        if (!_state.value.running && tracks.isEmpty()) {
+            stopSelf()
+            return
+        }
+        stoppedByUser = true
+        worker?.cancel()
+        cleanupTempFiles(tracks)
+        _state.update { state ->
+            state.copy(
+                running = false,
+                paused = false,
+                current = null,
+                items =
+                    state.items.mapValues { (_, item) ->
+                        if (item.status == Status.RUNNING || item.status == Status.QUEUED || item.status == Status.PAUSED) {
+                            item.copy(status = Status.CANCELED, message = "Stopped", progress = 0f)
+                        } else {
+                            item
+                        }
+                    },
+            )
+        }
+        publishNotification(
+            text = "Stopped • ${_state.value.finished}/${_state.value.total} done",
+            progress = overallPercent(_state.value.total),
+            indeterminate = false,
+            ongoing = false,
+            force = true,
+        )
+        releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun cleanupTempFiles(tracks: List<Track>) {
+        tracks.forEach { track ->
+            cacheDir.listFiles()?.forEach { file ->
+                val name = file.name
+                val owned =
+                    name.startsWith("raw_${track.videoId}.") ||
+                        name.startsWith("raw_audio_${track.videoId}.") ||
+                        name.startsWith("muxed_${track.videoId}.") ||
+                        name.startsWith("tagged_${track.videoId}.") ||
+                        name.startsWith("cover_${track.videoId}.")
+                val partOwned =
+                    (name.startsWith("raw_${track.videoId}.") || name.startsWith("raw_audio_${track.videoId}.")) &&
+                        (name.endsWith(".parts") || name.endsWith(".part"))
+                if (owned || partOwned) {
+                    runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
+                }
+            }
+        }
     }
 
     private suspend fun runQueue(
@@ -213,6 +365,7 @@ class DownloadService : Service() {
         playlistName: String?,
         mode: DownloadMode,
         videoQuality: String?,
+        resume: Boolean = false,
     ) {
         val playlistIds = tracks.map { it.videoId }.toSet()
         val alreadyDownloaded =
@@ -220,88 +373,108 @@ class DownloadService : Service() {
                 DownloadHistory.existingVideoIds(this, playlistName, tracks, mode)
             }.getOrDefault(emptySet()).intersect(playlistIds)
 
-        val pending = tracks.filter { it.videoId !in alreadyDownloaded }
+        val previous = _state.value.items
+        val initialItems =
+            tracks.associate { track ->
+                val prev = previous[track.videoId]
+                val status =
+                    when {
+                        track.videoId in alreadyDownloaded -> Status.DONE
+                        resume && prev?.status == Status.DONE -> Status.DONE
+                        resume && prev?.status == Status.UNAVAILABLE -> Status.UNAVAILABLE
+                        resume && prev?.status == Status.CANCELED -> Status.CANCELED
+                        else -> Status.QUEUED
+                    }
+                track.videoId to
+                    ItemProgress(
+                        status = status,
+                        progress = if (status == Status.DONE) 1f else 0f,
+                        message = prev?.message?.takeIf { status == Status.UNAVAILABLE || status == Status.CANCELED },
+                        mode = mode,
+                    )
+            }
+        val pending = tracks.filter { initialItems[it.videoId]?.status == Status.QUEUED }
+        val finishedCount = initialItems.values.count { it.status == Status.DONE || it.status == Status.UNAVAILABLE || it.status == Status.CANCELED }
 
         _state.value =
             UiState(
                 running = true,
+                paused = false,
                 total = tracks.size,
-                finished = alreadyDownloaded.size,
-                items =
-                    tracks.associate {
-                        it.videoId to
-                            if (it.videoId in alreadyDownloaded) {
-                                ItemProgress(Status.DONE, 1f, mode = mode)
-                            } else {
-                                ItemProgress(Status.QUEUED, mode = mode)
-                            }
-                    },
+                finished = finishedCount,
+                items = initialItems,
             )
 
         val gate = Semaphore(MAX_PARALLEL_TRACKS)
-        val finished = AtomicInteger(alreadyDownloaded.size)
+        val finished = AtomicInteger(finishedCount)
         val active = AtomicInteger(0)
 
-        coroutineScope {
-            pending
-                .map { track ->
-                    async {
-                        gate.withPermit {
-                            active.incrementAndGet()
-                            setItem(track.videoId, ItemProgress(Status.RUNNING, 0f, mode = mode))
-                            _state.update { it.copy(current = track.title) }
-                            publishNotification(
-                                text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
-                                progress = overallPercent(tracks.size),
-                                indeterminate = false,
-                                ongoing = true,
-                                force = true,
-                            )
-
-                            try {
-                                downloadOne(track, playlistName, mode, videoQuality) { fraction ->
-                                    setItem(track.videoId, ItemProgress(Status.RUNNING, fraction, mode = mode))
-                                    publishNotification(
-                                        text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
-                                        progress = overallPercent(tracks.size),
-                                        indeterminate = false,
-                                        ongoing = true,
-                                    )
-                                }
-                                setItem(track.videoId, ItemProgress(Status.DONE, 1f, mode = mode))
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (t: Throwable) {
-                                Log.e(TAG, "Failed to download ${track.title}", t)
-                                val unavailable =
-                                    t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
-                                        (t.message?.contains("not available", ignoreCase = true) == true) ||
-                                        (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
-                                setItem(
-                                    track.videoId,
-                                    ItemProgress(
-                                        if (unavailable) Status.UNAVAILABLE else Status.FAILED,
-                                        0f,
-                                        if (unavailable) "Unavailable on YouTube" else (t.message ?: "Download failed"),
-                                        mode = mode,
-                                    ),
+        try {
+            coroutineScope {
+                pending
+                    .map { track ->
+                        async {
+                            gate.withPermit {
+                                active.incrementAndGet()
+                                setItem(track.videoId, ItemProgress(Status.RUNNING, 0f, mode = mode))
+                                _state.update { it.copy(current = track.title) }
+                                publishNotification(
+                                    text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                                    progress = overallPercent(tracks.size),
+                                    indeterminate = false,
+                                    ongoing = true,
+                                    force = true,
                                 )
-                            } finally {
-                                active.decrementAndGet()
-                            }
 
-                            val done = finished.incrementAndGet()
-                            _state.update { it.copy(finished = done) }
-                            publishNotification(
-                                text = "$done/${tracks.size} done • ${active.get()} downloading",
-                                progress = overallPercent(tracks.size),
-                                indeterminate = false,
-                                ongoing = true,
-                                force = true,
-                            )
+                                try {
+                                    downloadOne(track, playlistName, mode, videoQuality) { fraction ->
+                                        setItem(track.videoId, ItemProgress(Status.RUNNING, fraction, mode = mode))
+                                        publishNotification(
+                                            text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                                            progress = overallPercent(tracks.size),
+                                            indeterminate = false,
+                                            ongoing = true,
+                                        )
+                                    }
+                                    setItem(track.videoId, ItemProgress(Status.DONE, 1f, mode = mode))
+                                } catch (e: CancellationException) {
+                                    if (pausedByUser || stoppedByUser) throw e
+                                    throw e
+                                } catch (t: Throwable) {
+                                    Log.e(TAG, "Failed to download ${track.title}", t)
+                                    val unavailable =
+                                        t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
+                                            (t.message?.contains("not available", ignoreCase = true) == true) ||
+                                            (t.message?.contains("UNPLAYABLE", ignoreCase = true) == true)
+                                    setItem(
+                                        track.videoId,
+                                        ItemProgress(
+                                            if (unavailable) Status.UNAVAILABLE else Status.FAILED,
+                                            0f,
+                                            if (unavailable) "Unavailable on YouTube" else (t.message ?: "Download failed"),
+                                            mode = mode,
+                                        ),
+                                    )
+                                } finally {
+                                    active.decrementAndGet()
+                                }
+
+                                val done = finished.incrementAndGet()
+                                _state.update { it.copy(finished = done) }
+                                publishNotification(
+                                    text = "$done/${tracks.size} done • ${active.get()} downloading",
+                                    progress = overallPercent(tracks.size),
+                                    indeterminate = false,
+                                    ongoing = true,
+                                    force = true,
+                                )
+                            }
                         }
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+            }
+        } catch (e: CancellationException) {
+            if (pausedByUser || stoppedByUser) return
+            throw e
         }
 
         val failed =
@@ -311,12 +484,13 @@ class DownloadService : Service() {
             _state.value.items.values
                 .count { it.status == Status.UNAVAILABLE }
         val saved = pending.size - failed - unavailable
-        _state.update { it.copy(running = false, current = null) }
+        _state.update { it.copy(running = false, paused = false, current = null) }
 
         val parts =
             buildList {
                 if (saved > 0) add("$saved downloaded")
-                if (alreadyDownloaded.isNotEmpty()) add("${alreadyDownloaded.size} already present")
+                val alreadyPresent = tracks.count { it.videoId in alreadyDownloaded }
+                if (alreadyPresent > 0) add("$alreadyPresent already present")
                 if (unavailable > 0) add("$unavailable unavailable")
                 if (failed > 0) add("$failed failed")
             }
@@ -335,13 +509,13 @@ class DownloadService : Service() {
         stopSelf()
     }
 
-    /** Overall queue progress: completed tracks plus the partial progress of running ones. */
+    /** Overall queue progress: completed tracks plus the partial progress of running/paused ones. */
     private fun overallPercent(total: Int): Int {
         if (total <= 0) return 0
         val items = _state.value.items.values
-        val done = items.count { it.status == Status.DONE || it.status == Status.FAILED || it.status == Status.UNAVAILABLE }
-        val running = items.filter { it.status == Status.RUNNING }.sumOf { it.progress.toDouble() }
-        return (((done + running) / total) * 100).toInt().coerceIn(0, 100)
+        val done = items.count { it.status == Status.DONE || it.status == Status.FAILED || it.status == Status.UNAVAILABLE || it.status == Status.CANCELED }
+        val partial = items.filter { it.status == Status.RUNNING || it.status == Status.PAUSED }.sumOf { it.progress.toDouble() }
+        return (((done + partial) / total) * 100).toInt().coerceIn(0, 100)
     }
 
     private suspend fun downloadOne(
@@ -420,9 +594,11 @@ class DownloadService : Service() {
                 val ok = muxVideoAudio(raw, rawAudio, muxed)
                 onProgress(0.95f)
                 if (!ok || !muxed.exists()) throw IOException("Could not mux video and audio streams")
+                if (stoppedByUser || pausedByUser) throw CancellationException("Download canceled by user")
                 publishedName = publishFile(muxed, fileName, extension, playlistName, true)
             } else {
                 FileDownloader.download(resolved.mediaUrl, raw, onProgress)
+                if (stoppedByUser || pausedByUser) throw CancellationException("Download canceled by user")
                 if (resolved.isVideo) {
                     publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
                 } else if (extension == "m4a") {
@@ -430,6 +606,7 @@ class DownloadService : Service() {
                         runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
                             .getOrNull()
                     val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
+                    if (stoppedByUser || pausedByUser) throw CancellationException("Download canceled by user")
                     publishedName =
                         if (taggedOk && tagged.exists()) {
                             publishFile(tagged, fileName, extension, playlistName, false)

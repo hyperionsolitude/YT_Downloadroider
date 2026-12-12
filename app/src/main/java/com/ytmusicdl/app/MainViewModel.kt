@@ -279,6 +279,18 @@ class MainViewModel(
         return picked.size
     }
 
+    fun pauseDownloads() {
+        DownloadService.pause(getApplication())
+    }
+
+    fun resumeDownloads() {
+        DownloadService.resume(getApplication())
+    }
+
+    fun stopDownloads() {
+        DownloadService.stop(getApplication())
+    }
+
     /**
      * Restores the previous session only when the same task survived, i.e. the process was
      * killed by the system (standby / low memory). If the user swiped the app away or pressed

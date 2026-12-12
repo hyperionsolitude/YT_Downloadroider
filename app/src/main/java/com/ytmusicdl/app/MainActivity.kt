@@ -54,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -280,6 +281,9 @@ private fun MainScreen(viewModel: MainViewModel) {
                             }
                         }
                     },
+                    onPause = viewModel::pauseDownloads,
+                    onResume = viewModel::resumeDownloads,
+                    onStop = viewModel::stopDownloads,
                 )
             }
         },
@@ -648,16 +652,18 @@ private fun TrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (progress?.status == DownloadService.Status.FAILED ||
-                progress?.status == DownloadService.Status.UNAVAILABLE
+                progress?.status == DownloadService.Status.UNAVAILABLE ||
+                progress?.status == DownloadService.Status.CANCELED
             ) {
                 Text(
                     text = progress.message ?: "Download failed",
                     style = MaterialTheme.typography.labelSmall,
                     color =
-                        if (progress.status == DownloadService.Status.UNAVAILABLE) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.error
+                        when (progress.status) {
+                            DownloadService.Status.UNAVAILABLE,
+                            DownloadService.Status.CANCELED,
+                            -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.error
                         },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -673,6 +679,12 @@ private fun TrackRow(
                     progress = { progress.progress },
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(22.dp),
+                )
+            progress?.status == DownloadService.Status.PAUSED ->
+                Text(
+                    text = "Paused",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             progress?.status == DownloadService.Status.DONE || (progress == null && downloaded) ->
                 Icon(
@@ -694,6 +706,12 @@ private fun TrackRow(
                     contentDescription = "Unavailable",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
+                )
+            progress?.status == DownloadService.Status.CANCELED ->
+                Text(
+                    text = "Stopped",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             progress?.status == DownloadService.Status.QUEUED ->
                 Text(
@@ -719,6 +737,9 @@ private fun DownloadBar(
     onModeChange: (DownloadMode) -> Unit,
     onQualityChange: (String) -> Unit,
     onDownload: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
 ) {
     val enoughSpace = freeBytes <= 0L || neededBytes <= freeBytes
 
@@ -731,27 +752,12 @@ private fun DownloadBar(
                     .padding(16.dp),
         ) {
             if (download.running) {
-                Text(
-                    text =
-                        if (download.total > 0) {
-                            "Downloading • ${download.finished}/${download.total} done"
-                        } else {
-                            "Downloading…"
-                        },
-                    style = MaterialTheme.typography.bodySmall,
+                DownloadRunningControls(
+                    download = download,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onStop = onStop,
                 )
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    progress = {
-                        if (download.total > 0) {
-                            download.finished.toFloat() / download.total
-                        } else {
-                            0f
-                        }
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
             } else {
                 Text(
                     text = "Format",
@@ -826,21 +832,69 @@ private fun DownloadBar(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
-                    onClick = onDownload,
-                    enabled = selectedCount > 0 && !download.running && enoughSpace,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Download $selectedCount track(s)")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = onDownload,
+                        enabled = selectedCount > 0 && enoughSpace,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download $selectedCount track(s)")
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DownloadRunningControls(
+    download: DownloadService.UiState,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val statusLabel = if (download.paused) "Paused" else "Downloading"
+    Text(
+        text =
+            if (download.total > 0) {
+                "$statusLabel • ${download.finished}/${download.total} done"
+            } else {
+                "$statusLabel…"
+            },
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Spacer(Modifier.height(6.dp))
+    LinearProgressIndicator(
+        modifier = Modifier.fillMaxWidth(),
+        progress = {
+            if (download.total > 0) {
+                val partial =
+                    download.items.values
+                        .filter {
+                            it.status == DownloadService.Status.RUNNING ||
+                                it.status == DownloadService.Status.PAUSED
+                        }.sumOf { it.progress.toDouble() }
+                ((download.finished + partial) / download.total).toFloat().coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        },
+    )
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = if (download.paused) onResume else onPause, modifier = Modifier.weight(1f)) {
+            Text(if (download.paused) "Resume" else "Pause")
+        }
+        Button(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text = "Stop clears incomplete temp files (downloaded files stay).",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 private fun formatBytes(bytes: Long): String {
