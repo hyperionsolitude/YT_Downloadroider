@@ -89,7 +89,7 @@ jobs:
             app/build/reports/detekt/**
           if-no-files-found: ignore
 
-      - name: Build debug APK
+      - name: Build release APK
         if: steps.changes.outputs.has_new == 'true'
         run: |
           chmod +x ./gradlew ./build_apk.sh
@@ -99,8 +99,8 @@ jobs:
         if: steps.changes.outputs.has_new == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: app-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
 
       - name: Create release
         if: steps.changes.outputs.has_new == 'true'
@@ -111,7 +111,7 @@ jobs:
           SHORT_SHA="$(git rev-parse --short HEAD)"
           TAG="build-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
           NAME="Build ${GITHUB_RUN_NUMBER} (${SHORT_SHA})"
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK="app/build/outputs/apk/release/app-release.apk"
 
           PREV_TAG="$(git tag --list 'build-*' --sort=-creatordate | head -n 1 || true)"
           if [ -n "$PREV_TAG" ]; then

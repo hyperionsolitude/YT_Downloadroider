@@ -28,11 +28,11 @@ if ! command -v java >/dev/null 2>&1; then
 fi
 
 echo "Using Android SDK: $SDK"
-echo "Building debug APK..."
+echo "Building release APK (minified)..."
 
-./gradlew --no-daemon assembleDebug
+./gradlew --no-daemon assembleRelease
 
-APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
 if [[ ! -f "$APK" ]]; then
   echo "Build finished but APK not found at $APK" >&2
   exit 1

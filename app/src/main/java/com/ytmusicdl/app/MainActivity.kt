@@ -34,14 +34,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -79,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -239,7 +236,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         IconButton(onClick = {
                             scope.launch { pagerState.animateScrollToPage(1) }
                         }) {
-                            Icon(Icons.Default.LibraryMusic, contentDescription = "Saved playlists")
+                            Icon(painterResource(R.drawable.ic_library_music), contentDescription = "Saved playlists")
                         }
                     }
                 },
@@ -698,14 +695,14 @@ private fun TrackRow(
                 )
             progress?.status == DownloadService.Status.FAILED ->
                 Icon(
-                    Icons.Default.ErrorOutline,
+                    painterResource(R.drawable.ic_error_outline),
                     contentDescription = "Failed",
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(22.dp),
                 )
             progress?.status == DownloadService.Status.UNAVAILABLE ->
                 Icon(
-                    Icons.Filled.Block,
+                    painterResource(R.drawable.ic_block),
                     contentDescription = "Unavailable",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
@@ -868,7 +865,7 @@ private fun DownloadBar(
                         enabled = selectedCount > 0 && enoughSpace,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null)
+                        Icon(painterResource(R.drawable.ic_download), contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Download $selectedCount track(s)")
                     }

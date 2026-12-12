@@ -21,20 +21,20 @@ Android app for downloading **audio or video** from YouTube / YouTube Music link
 Output APK:
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/release/app-release.apk
 ```
 
 ### Manual build
 
 ```bash
 export ANDROID_HOME=$HOME/Library/Android/sdk   # adjust for your system
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 ## Download Prebuilt APK
 
-GitHub Actions builds a debug APK on every push and publishes it as a release asset:
+GitHub Actions builds a minified release APK (debug-signed for direct install) and publishes it as a release asset:
 
 - **Releases:** https://github.com/hyperionsolitude/YT_Downloadroider/releases
 - **Actions:** https://github.com/hyperionsolitude/YT_Downloadroider/actions
