@@ -978,6 +978,7 @@ class DownloadService : Service() {
                 .setSmallIcon(R.drawable.ic_download)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
                 .setOngoing(ongoing)
