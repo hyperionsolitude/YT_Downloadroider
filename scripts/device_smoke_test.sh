@@ -131,6 +131,7 @@ acquire_device_lock() {
     | ash "cat > $LOCK"
   LOCK_OWNED=1
   log "acquired device lock on $SERIAL"
+log "device: $(adb_cmd shell getprop ro.product.model 2>/dev/null || echo unknown) / $(adb_cmd shell getprop ro.build.version.release 2>/dev/null || echo unknown)"
 }
 
 acquire_local_lock
