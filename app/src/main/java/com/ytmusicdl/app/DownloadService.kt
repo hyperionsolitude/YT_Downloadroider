@@ -240,16 +240,16 @@ class DownloadService : Service() {
         intent: Intent,
         resume: Boolean,
     ) {
-        val tracks = decodeTracks(intent.getStringExtra(EXTRA_TRACKS))
+        val tracks = decodeTracks(intent.getStringExtra(EXTRA_TRACKS)).ifEmpty { if (resume) lastTracks else emptyList() }
         if (tracks.isEmpty()) {
             if (!resume) stopSelf()
             return
         }
-        val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME)
+        val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME) ?: if (resume) lastPlaylistName else null
         val mode =
             runCatching { DownloadMode.valueOf(intent.getStringExtra(EXTRA_MODE).orEmpty()) }
-                .getOrDefault(DownloadMode.AUDIO)
-        val videoQuality = intent.getStringExtra(EXTRA_VIDEO_QUALITY)
+                .getOrElse { if (resume) lastMode else DownloadMode.AUDIO }
+        val videoQuality = intent.getStringExtra(EXTRA_VIDEO_QUALITY) ?: if (resume) lastVideoQuality else null
 
         activeTracks = tracks
         pausedByUser = false
@@ -943,6 +943,17 @@ class DownloadService : Service() {
 
     private fun MediaFormat.getIntegerOrNull(key: String): Int? = if (containsKey(key)) runCatching { getInteger(key) }.getOrNull() else null
 
+    private fun actionPendingIntent(
+        action: String,
+        requestCode: Int,
+    ): PendingIntent =
+        PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, DownloadService::class.java).apply { this.action = action },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
     private fun notification(
         text: String,
         progress: Int,
@@ -972,6 +983,18 @@ class DownloadService : Service() {
             builder.setProgress(0, 0, true)
         } else {
             builder.setProgress(100, progress.coerceIn(0, 100), false)
+        }
+
+        val state = _state.value
+        when {
+            state.running && state.paused -> {
+                builder.addAction(0, "Resume", actionPendingIntent(ACTION_RESUME, 1))
+                builder.addAction(0, "Stop", actionPendingIntent(ACTION_STOP, 2))
+            }
+            state.running -> {
+                builder.addAction(0, "Pause", actionPendingIntent(ACTION_PAUSE, 3))
+                builder.addAction(0, "Stop", actionPendingIntent(ACTION_STOP, 4))
+            }
         }
         return builder.build()
     }
