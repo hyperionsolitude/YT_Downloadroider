@@ -242,7 +242,10 @@ class DownloadService : Service() {
     ) {
         val tracks = decodeTracks(intent.getStringExtra(EXTRA_TRACKS)).ifEmpty { if (resume) lastTracks else emptyList() }
         if (tracks.isEmpty()) {
-            if (!resume) stopSelf()
+            _state.update { it.copy(running = false, paused = false, current = null) }
+            releaseWakeLock()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
             return
         }
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME) ?: if (resume) lastPlaylistName else null
