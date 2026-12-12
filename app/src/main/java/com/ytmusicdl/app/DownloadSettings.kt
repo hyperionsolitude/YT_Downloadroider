@@ -20,8 +20,10 @@ object DownloadSettings {
     private const val PREFS = "download_settings"
     private const val KEY_TREE_URI = "tree_uri"
     private const val KEY_TREE_NAME = "tree_name"
+    private const val KEY_PARALLEL_DOWNLOADS = "parallel_downloads"
 
     const val DEFAULT_ROOT = "Music"
+    const val DEFAULT_PARALLEL_DOWNLOADS = 3
     private const val PHONE = "Phone"
     private const val SD_CARD = "SD card"
 
@@ -29,6 +31,22 @@ object DownloadSettings {
         val freeBytes: Long,
         val totalBytes: Long,
     )
+
+    fun maxParallelDownloads(): Int = maxOf(Runtime.getRuntime().availableProcessors(), DEFAULT_PARALLEL_DOWNLOADS).coerceAtMost(16)
+
+    fun parallelDownloads(context: Context): Int =
+        prefs(context)
+            .getInt(KEY_PARALLEL_DOWNLOADS, DEFAULT_PARALLEL_DOWNLOADS)
+            .coerceIn(1, maxParallelDownloads())
+
+    fun setParallelDownloads(
+        context: Context,
+        value: Int,
+    ) {
+        prefs(context).edit {
+            putInt(KEY_PARALLEL_DOWNLOADS, value.coerceIn(1, maxParallelDownloads()))
+        }
+    }
 
     fun treeUri(context: Context): Uri? {
         val raw = prefs(context).getString(KEY_TREE_URI, null)

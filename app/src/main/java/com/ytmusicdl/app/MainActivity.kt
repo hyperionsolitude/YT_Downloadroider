@@ -271,8 +271,11 @@ private fun MainScreen(viewModel: MainViewModel) {
                     download = download,
                     downloadMode = state.downloadMode,
                     videoQuality = state.videoQuality,
+                    parallelDownloads = state.parallelDownloads,
+                    maxParallelDownloads = state.maxParallelDownloads,
                     onModeChange = viewModel::setDownloadMode,
                     onQualityChange = viewModel::setVideoQuality,
+                    onParallelDownloadsChange = viewModel::setParallelDownloads,
                     onDownload = {
                         val count = viewModel.downloadSelected()
                         if (count > 0) {
@@ -734,8 +737,11 @@ private fun DownloadBar(
     download: DownloadService.UiState,
     downloadMode: DownloadMode,
     videoQuality: String,
+    parallelDownloads: Int,
+    maxParallelDownloads: Int,
     onModeChange: (DownloadMode) -> Unit,
     onQualityChange: (String) -> Unit,
+    onParallelDownloadsChange: (Int) -> Unit,
     onDownload: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -798,6 +804,30 @@ private fun DownloadBar(
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Simultaneous downloads: $parallelDownloads",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = { onParallelDownloadsChange(parallelDownloads - 1) },
+                        enabled = parallelDownloads > 1,
+                    ) { Text("-") }
+                    OutlinedButton(
+                        onClick = { onParallelDownloadsChange(parallelDownloads + 1) },
+                        enabled = parallelDownloads < maxParallelDownloads,
+                    ) { Text("+") }
+                }
+                Text(
+                    text = "Max $maxParallelDownloads (based on device cores)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text =

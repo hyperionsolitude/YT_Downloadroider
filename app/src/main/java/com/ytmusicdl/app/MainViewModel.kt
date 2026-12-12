@@ -34,9 +34,18 @@ class MainViewModel(
         val savedPlaylists: List<SavedPlaylist> = emptyList(),
         val downloadMode: DownloadMode = DownloadMode.AUDIO,
         val videoQuality: String = "best",
+        val parallelDownloads: Int = DownloadSettings.DEFAULT_PARALLEL_DOWNLOADS,
+        val maxParallelDownloads: Int = DownloadSettings.maxParallelDownloads(),
     )
 
-    private val _ui = MutableStateFlow(UiState(savedPlaylists = PlaylistLibrary.load(application)))
+    private val _ui =
+        MutableStateFlow(
+            UiState(
+                savedPlaylists = PlaylistLibrary.load(application),
+                parallelDownloads = DownloadSettings.parallelDownloads(application),
+                maxParallelDownloads = DownloadSettings.maxParallelDownloads(),
+            ),
+        )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     val download: StateFlow<DownloadService.UiState> = DownloadService.state
@@ -258,6 +267,12 @@ class MainViewModel(
     fun setVideoQuality(quality: String) {
         _ui.update { it.copy(videoQuality = quality) }
         persistUiState()
+    }
+
+    fun setParallelDownloads(value: Int) {
+        val clamped = value.coerceIn(1, DownloadSettings.maxParallelDownloads())
+        DownloadSettings.setParallelDownloads(getApplication(), clamped)
+        _ui.update { it.copy(parallelDownloads = clamped) }
     }
 
     /** Starts the download service; returns how many tracks were queued. */
