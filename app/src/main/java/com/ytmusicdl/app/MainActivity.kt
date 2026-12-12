@@ -100,16 +100,27 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Optional automation / share hook:
-        //   adb shell am start -n com.ytmusicdl.app/.MainActivity \
-        //     -e playlist "<url>" -e autodownload 3
         // Only handle on fresh launch; on config changes the ViewModel already holds state.
         if (savedInstanceState == null) {
-            intent?.getStringExtra("playlist")?.takeIf { it.isNotBlank() }?.let { playlist ->
-                viewModel.onUrlChange(playlist)
-                viewModel.fetch(autoDownloadFirst = intent.getIntExtra("autodownload", 0))
-            }
+            handleIncomingIntent(intent)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val url =
+            intent.getStringExtra("playlist")?.takeIf { it.isNotBlank() }
+                ?: intent.dataString?.takeIf { looksLikeYouTubeUrl(it) }
+                ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.let { extractYouTubeUrl(it) }
+        if (url.isNullOrBlank()) return
+        viewModel.onUrlChange(url)
+        viewModel.fetch(autoDownloadFirst = intent.getIntExtra("autodownload", 0))
     }
 }
 

@@ -1,7 +1,9 @@
 package com.ytmusicdl.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelsTest {
@@ -55,5 +57,27 @@ class ModelsTest {
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://youtu.be/dQw4w9WgXcQ"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("dQw4w9WgXcQ"))
+    }
+
+    @Test
+    fun looksLikeYouTubeUrl_acceptsCommonHosts() {
+        assertTrue(looksLikeYouTubeUrl("https://www.youtube.com/watch?v=abc"))
+        assertTrue(looksLikeYouTubeUrl("https://music.youtube.com/playlist?list=PLx"))
+        assertTrue(looksLikeYouTubeUrl("https://youtu.be/abc"))
+        assertTrue(looksLikeYouTubeUrl("https://m.youtube.com/shorts/abc"))
+        assertFalse(looksLikeYouTubeUrl("https://example.com/watch?v=abc"))
+    }
+
+    @Test
+    fun extractYouTubeUrl_findsUrlInSharedText() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=abc123",
+            extractYouTubeUrl("Check this out https://www.youtube.com/watch?v=abc123"),
+        )
+        assertEquals(
+            "https://youtu.be/abc123",
+            extractYouTubeUrl("https://youtu.be/abc123)"),
+        )
+        assertNull(extractYouTubeUrl("no link here"))
     }
 }

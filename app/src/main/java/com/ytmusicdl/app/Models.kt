@@ -2,6 +2,7 @@ package com.ytmusicdl.app
 
 import android.media.MediaCodec
 import android.media.MediaExtractor
+import java.util.Locale
 
 /** A single track shown in the playlist list. */
 data class Track(
@@ -51,6 +52,21 @@ internal fun videoIdFromUrl(url: String): String =
         url.contains("youtu.be/") -> url.substringAfter("youtu.be/").substringBefore("?")
         else -> url.substringAfterLast("/")
     }
+
+internal fun looksLikeYouTubeUrl(text: String): Boolean {
+    val lower = text.lowercase(Locale.US)
+    return "youtube.com/" in lower ||
+        "youtu.be/" in lower ||
+        "music.youtube.com/" in lower ||
+        "youtube.com/watch" in lower ||
+        "youtube.com/playlist" in lower
+}
+
+internal fun extractYouTubeUrl(text: String): String? =
+    Regex("""https?://\S+""")
+        .findAll(text)
+        .map { it.value.trimEnd(')', '.', ',', ']', '>', '"', '\'') }
+        .firstOrNull { looksLikeYouTubeUrl(it) }
 
 /** Filesystem-safe track file name (without extension). */
 internal fun sanitizeFileName(name: String): String {

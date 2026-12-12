@@ -8,3 +8,6 @@ captures/
 .externalNativeBuild/
 .cxx/
 
+
+# Kotlin compiler cache
+.kotlin/
