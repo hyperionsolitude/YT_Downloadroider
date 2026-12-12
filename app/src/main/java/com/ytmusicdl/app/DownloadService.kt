@@ -972,7 +972,7 @@ class DownloadService : Service() {
         val builder =
             NotificationCompat
                 .Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setSmallIcon(R.drawable.ic_download)
                 .setContentTitle("YT Music DL")
                 .setContentText(text)
                 .setContentIntent(contentIntent)
