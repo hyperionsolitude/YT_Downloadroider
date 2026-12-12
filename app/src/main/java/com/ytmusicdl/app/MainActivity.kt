@@ -281,6 +281,12 @@ private fun MainScreen(viewModel: MainViewModel) {
                             }
                         }
                     },
+                    onRetryFailed = {
+                        val count = viewModel.retryFailed()
+                        if (count > 0) {
+                            scope.launch { snackbarHostState.showSnackbar("Retrying $count track(s)") }
+                        }
+                    },
                     onPause = viewModel::pauseDownloads,
                     onResume = viewModel::resumeDownloads,
                     onStop = viewModel::stopDownloads,
@@ -740,6 +746,7 @@ private fun DownloadBar(
     onQualityChange: (String) -> Unit,
     onParallelDownloadsChange: (Int) -> Unit,
     onDownload: () -> Unit,
+    onRetryFailed: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
@@ -868,6 +875,13 @@ private fun DownloadBar(
                         Icon(painterResource(R.drawable.ic_download), contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Download $selectedCount track(s)")
+                    }
+                }
+                val failedCount = download.items.values.count { it.status == DownloadService.Status.FAILED || it.status == DownloadService.Status.CANCELED }
+                if (failedCount > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onRetryFailed, modifier = Modifier.fillMaxWidth()) {
+                        Text("Retry failed/stopped ($failedCount)")
                     }
                 }
             }

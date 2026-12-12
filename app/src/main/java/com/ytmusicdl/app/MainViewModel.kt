@@ -306,6 +306,27 @@ class MainViewModel(
         DownloadService.stop(getApplication())
     }
 
+    fun retryFailed(): Int {
+        val state = _ui.value
+        val failedIds =
+            download.value.items
+                .filterValues {
+                    it.status == DownloadService.Status.FAILED ||
+                        it.status == DownloadService.Status.CANCELED
+                }.keys
+        val picked = state.tracks.filter { it.videoId in failedIds }
+        if (picked.isNotEmpty()) {
+            DownloadService.start(
+                getApplication(),
+                picked,
+                state.downloadFolder,
+                state.downloadMode,
+                state.videoQuality,
+            )
+        }
+        return picked.size
+    }
+
     /**
      * Restores the previous session only when the same task survived, i.e. the process was
      * killed by the system (standby / low memory). If the user swiped the app away or pressed
