@@ -440,6 +440,11 @@ fi
 # Ensure we are back on main screen
 ash "am start -n $ACTIVITY" >/dev/null 2>&1 || true
 sleep 2
+# If on saved playlists page, go back to main.
+if has_text "Saved playlists" && ! has_text "Fetch link"; then
+  ash "input keyevent 4" >/dev/null 2>&1 || true
+  sleep 1
+fi
 # Open saved playlists via top-bar icon content-desc if present; fallback by textless icon is not possible.
 # The icon has content-desc "Saved playlists".
 dump_ui
