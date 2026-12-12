@@ -976,7 +976,7 @@ class DownloadService : Service() {
             NotificationCompat
                 .Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_download)
-                .setContentTitle("YT Music DL")
+                .setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
                 .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
