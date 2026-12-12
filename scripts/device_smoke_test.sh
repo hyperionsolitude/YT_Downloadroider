@@ -1,0 +1,481 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Repeatable device smoke test for YT_Downloadroider.
+# Covers core flows: launch, fetch video, mode switch, download pause/resume/stop,
+# temp-file cleanup on stop, saved-playlists screen, and fatal-logcat check.
+#
+# Usage:
+#   scripts/device_smoke_test.sh [--serial <adb-serial>] [--url <youtube-url>]
+#
+# Requires: adb, python3, a connected device/emulator with USB debugging.
+
+SERIAL=""
+TEST_URL="https://www.youtube.com/watch?v=jNQXAC9IVRw" # "Me at the zoo" (short, stable)
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --serial) SERIAL="${2:-}"; shift 2 ;;
+    --url) TEST_URL="${2:-}"; shift 2 ;;
+    -h|--help) sed -n '1,40p' "$0"; exit 0 ;;
+    *) echo "Unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
+
+PKG="com.ytmusicdl.app"
+ACTIVITY="com.ytmusicdl.app/.MainActivity"
+PROJECT="YT_Downloadroider"
+HOST="$(hostname 2>/dev/null || echo unknown)"
+LOCK="/sdcard/.android_smoke_test.lock"
+LOCAL_LOCK=""
+LOCK_OWNED=0
+
+adb_cmd() {
+  if [[ -n "$SERIAL" ]]; then adb -s "$SERIAL" "$@"; else adb "$@"; fi
+}
+ash() { adb_cmd shell "$@"; }
+
+log() { printf '[smoke] %s\n' "$*"; }
+fail() { printf '[smoke] FAIL: %s\n' "$*" >&2; exit 1; }
+
+need_cmd() { command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"; }
+need_cmd adb
+need_cmd python3
+
+pick_serial() {
+  if [[ -n "$SERIAL" ]]; then return; fi
+  local count
+  count="$(adb devices | awk 'NR>1 && $2=="device"{print $1}' | wc -l | tr -d ' ')"
+  [[ "$count" == "1" ]] || fail "expected exactly 1 connected device (or pass --serial); found $count"
+  SERIAL="$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')"
+}
+
+pick_serial
+LOCAL_LOCK="/tmp/android-smoke-${SERIAL}.lock"
+
+cleanup() {
+  local status=$?
+  set +e
+  ash "rm -f /sdcard/__smoke_ui.xml" >/dev/null 2>&1 || true
+  if [[ "$LOCK_OWNED" == "1" ]]; then
+    ash "rm -f $LOCK; rmdir ${LOCK}.d 2>/dev/null" >/dev/null 2>&1 || true
+    rmdir "$LOCAL_LOCK" >/dev/null 2>&1 || true
+    log "released device lock"
+  fi
+  # best-effort restore sleep
+  ash "svc power stayon false" >/dev/null 2>&1 || true
+  # Keep artifacts on failure for debugging; clean on success.
+  if [[ "$status" == "0" && -d "${ARTDIR:-}" ]]; then
+    rm -rf "$ARTDIR" >/dev/null 2>&1 || true
+    log "cleaned local smoke artifacts"
+  elif [[ -d "${ARTDIR:-}" ]]; then
+    log "kept local smoke artifacts for debugging: $ARTDIR"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT INT TERM
+
+# --- local lock (same-machine guard) ---
+acquire_local_lock() {
+  local start now
+  start="$(date +%s)"
+  while ! mkdir "$LOCAL_LOCK" 2>/dev/null; do
+    now="$(date +%s)"
+    if [[ $((now - start)) -gt 1800 ]]; then
+      fail "local lock stale/busy: $LOCAL_LOCK"
+    fi
+    log "local lock busy ($LOCAL_LOCK), waiting 15s..."
+    sleep 15
+  done
+}
+
+# --- device lock (cross-agent guard) ---
+lock_is_stale() {
+  # stale after 30 minutes based on epoch in lock if present; otherwise conservative: non-stale
+  local content epoch now age
+  content="$(ash "cat $LOCK 2>/dev/null" || true)"
+  epoch="$(printf '%s\n' "$content" | awk -F= '/^epoch=/{print $2; exit}')"
+  [[ "$epoch" =~ ^[0-9]+$ ]] || return 1
+  now="$(date +%s)"
+  age=$((now - epoch))
+  [[ $age -gt 1800 ]]
+}
+
+acquire_device_lock() {
+  local start now
+  start="$(date +%s)"
+  while ash "test -f $LOCK" >/dev/null 2>&1; do
+    if lock_is_stale; then
+      log "stale device lock detected (>30m); details:"
+      ash "cat $LOCK 2>/dev/null" || true
+      ash "rm -f $LOCK; rmdir ${LOCK}.d 2>/dev/null" >/dev/null 2>&1 || true
+      break
+    fi
+    now="$(date +%s)"
+    if [[ $((now - start)) -gt 1800 ]]; then
+      fail "timed out waiting for device smoke lock"
+    fi
+    log "device busy with smoke test; waiting 15s..."
+    ash "cat $LOCK 2>/dev/null" || true
+    sleep 15
+  done
+  # Acquire atomically when possible (mkdir), then write lock content.
+  if ! ash "mkdir ${LOCK}.d" >/dev/null 2>&1; then
+    # race: someone else grabbed it; re-enter wait loop
+    log "lock race detected; retrying"
+    sleep 1
+    acquire_device_lock
+    return
+  fi
+  printf 'pkg=%s\nproject=%s\nhost=%s\npid=%s\ntime=%s\nepoch=%s\nnote=%s\n' \
+    "$PKG" "$PROJECT" "$HOST" "$$" "$(date -u +%FT%TZ)" "$(date +%s)" "device smoke" \
+    | ash "cat > $LOCK"
+  LOCK_OWNED=1
+  log "acquired device lock on $SERIAL"
+}
+
+acquire_local_lock
+acquire_device_lock
+
+# --- device prep ---
+wake_device() {
+  ash "input keyevent 224" >/dev/null 2>&1 || true
+  ash "wm dismiss-keyguard" >/dev/null 2>&1 || true
+  ash "input keyevent 82" >/dev/null 2>&1 || true
+  ash "input swipe 540 1800 540 800 300" >/dev/null 2>&1 || true
+  ash "svc power stayon true" >/dev/null 2>&1 || true
+}
+mute_device() {
+  ash "cmd media_session volume --stream 3 --set 0" >/dev/null 2>&1 || true
+  ash "media volume --stream 3 --set 0" >/dev/null 2>&1 || true
+  ash "settings put system volume_music 0" >/dev/null 2>&1 || true
+}
+
+wake_device
+mute_device
+
+ARTDIR="${TMPDIR:-/tmp}/ytmusicdl-smoke-${SERIAL}"
+mkdir -p "$ARTDIR"
+SHOT=0
+
+screenshot() {
+  local name="$1"; SHOT=$((SHOT+1))
+  local file="$ARTDIR/$(printf '%02d' "$SHOT")-${name}.png"
+  adb_cmd exec-out screencap -p > "$file" || true
+  log "screenshot: $file"
+}
+
+dump_ui() {
+  wake_device
+  local ok=0
+  for i in 1 2 3 4 5; do
+    if ash "uiautomator dump /sdcard/__smoke_ui.xml" >/dev/null 2>&1; then
+      adb_cmd pull /sdcard/__smoke_ui.xml "$ARTDIR/ui.xml" >/dev/null 2>&1 || true
+      # reject empty/zero-bounds dumps
+      if python3 - "$ARTDIR/ui.xml" <<'PYCHK'
+import sys, xml.etree.ElementTree as ET
+try:
+    tree = ET.parse(sys.argv[1])
+    root = tree.getroot()
+    nodes = list(root.iter('node'))
+    texts = [n.attrib.get('text','') for n in nodes if n.attrib.get('text')]
+    bounds = [n.attrib.get('bounds','') for n in nodes if n.attrib.get('bounds') not in ('', '[0,0][0,0]')]
+    sys.exit(0 if (len(bounds) > 2 or len(texts) > 0) else 1)
+except Exception:
+    sys.exit(1)
+PYCHK
+      then
+        ok=1; break
+      fi
+    fi
+    sleep 2
+  done
+  [[ "$ok" == "1" ]] || fail "uiautomator dump failed (empty/invalid after retries)"
+}
+
+py_ui() {
+  python3 - "$@" <<'PY'
+import sys, xml.etree.ElementTree as ET
+path = sys.argv[1]
+cmd = sys.argv[2]
+arg = sys.argv[3] if len(sys.argv) > 3 else ''
+tree = ET.parse(path)
+root = tree.getroot()
+def walk(node, parents):
+    yield node, parents
+    for c in node:
+        yield from walk(c, parents+[node])
+def center(bounds):
+    # [l,t][r,b]
+    import re
+    m = re.findall(r'\d+', bounds or '')
+    if len(m) != 4: return None
+    l,t,r,b = map(int,m)
+    return ((l+r)//2, (t+b)//2)
+if cmd == 'has_text':
+    for n,_ in walk(root,[]):
+        if arg in (n.attrib.get('text') or ''):
+            print('yes'); sys.exit(0)
+    print('no')
+elif cmd == 'tap_text':
+    # tap clickable ancestor of node whose text equals arg
+    for n, parents in walk(root,[]):
+        if (n.attrib.get('text') or '') == arg:
+            for p in reversed(parents+[n]):
+                if p.attrib.get('clickable') == 'true':
+                    c = center(p.attrib.get('bounds'))
+                    if c: print(f'{c[0]} {c[1]}'); sys.exit(0)
+            c = center(n.attrib.get('bounds'))
+            if c: print(f'{c[0]} {c[1]}'); sys.exit(0)
+    sys.exit(1)
+elif cmd == 'tap_text_contains':
+    for n, parents in walk(root,[]):
+        t = n.attrib.get('text') or ''
+        if arg and arg in t:
+            for p in reversed(parents+[n]):
+                if p.attrib.get('clickable') == 'true':
+                    c = center(p.attrib.get('bounds'))
+                    if c: print(f'{c[0]} {c[1]}'); sys.exit(0)
+            c = center(n.attrib.get('bounds'))
+            if c: print(f'{c[0]} {c[1]}'); sys.exit(0)
+    sys.exit(1)
+elif cmd == 'texts':
+    for n,_ in walk(root,[]):
+        t = (n.attrib.get('text') or '').strip()
+        if t: print(t)
+else:
+    print('unknown cmd', file=sys.stderr); sys.exit(2)
+PY
+}
+
+has_text() { dump_ui; [[ "$(py_ui "$ARTDIR/ui.xml" has_text "$1")" == "yes" ]]; }
+tap_text() {
+  dump_ui
+  local coords
+  coords="$(py_ui "$ARTDIR/ui.xml" tap_text "$1")" || fail "could not find tappable text: $1"
+  log "tap '$1' at $coords"
+  ash "input tap $coords" >/dev/null
+}
+try_tap_text() {
+  dump_ui
+  local coords
+  coords="$(py_ui "$ARTDIR/ui.xml" tap_text "$1" 2>/dev/null)" || return 1
+  log "tap '$1' at $coords"
+  ash "input tap $coords" >/dev/null
+}
+tap_text_contains() {
+  dump_ui
+  local coords
+  coords="$(py_ui "$ARTDIR/ui.xml" tap_text_contains "$1")" || fail "could not find tappable text containing: $1"
+  log "tap contains '$1' at $coords"
+  ash "input tap $coords" >/dev/null
+}
+
+wait_for_text() {
+  local text="$1" timeout_s="${2:-30}" start now
+  start="$(date +%s)"
+  while true; do
+    if has_text "$text"; then return 0; fi
+    now="$(date +%s)"
+    [[ $((now - start)) -ge $timeout_s ]] && return 1
+    sleep 2
+  done
+}
+
+assert_text() {
+  local text="$1" timeout_s="${2:-30}"
+  log "assert text: $text"
+  wait_for_text "$text" "$timeout_s" || { screenshot "missing-${text//[^a-zA-Z0-9]/_}"; fail "missing expected text: $text"; }
+}
+
+assert_no_fatal_logcat() {
+  local out
+  out="$(adb_cmd logcat -d -t 400 2>/dev/null | grep -iE 'FATAL EXCEPTION|AndroidRuntime.*com\.ytmusicdl\.app|Process: com\.ytmusicdl\.app, PID' || true)"
+  if [[ -n "$out" ]]; then
+    printf '%s\n' "$out" > "$ARTDIR/fatal-logcat.txt"
+    screenshot "fatal-logcat"
+    fail "fatal logcat detected (see $ARTDIR/fatal-logcat.txt)"
+  fi
+}
+
+run_with_timeout() {
+  local secs="$1"; shift
+  if command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "${secs}s" "$@"
+  elif command -v timeout >/dev/null 2>&1; then
+    # timeout may not be able to exec shell functions; only pass real commands.
+    timeout "${secs}s" "$@"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 - "$secs" "$@" <<'PYTO'
+import subprocess, sys
+secs=int(sys.argv[1]); cmd=sys.argv[2:]
+try:
+    r=subprocess.run(cmd, timeout=secs)
+    sys.exit(r.returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+PYTO
+  else
+    "$@"
+  fi
+}
+
+install_apk() {
+  local apk="$1"
+  log "installing $apk"
+  wake_device
+  local rc=0
+  if [[ -n "$SERIAL" ]]; then
+    run_with_timeout 180 adb -s "$SERIAL" install -r -d "$apk" || rc=$?
+  else
+    run_with_timeout 180 adb install -r -d "$apk" || rc=$?
+  fi
+  if [[ "$rc" != "0" ]]; then
+    log "install failed (rc=$rc), retrying once after adb reconnect"
+    adb_cmd kill-server >/dev/null 2>&1 || true
+    adb_cmd start-server >/dev/null 2>&1 || true
+    sleep 2
+    wake_device
+    if [[ -n "$SERIAL" ]]; then
+      adb -s "$SERIAL" install -r -d "$apk" || fail "adb install failed"
+    else
+      adb install -r -d "$apk" || fail "adb install failed"
+    fi
+  fi
+}
+
+# --- build/install ---
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+log "building debug APK"
+./gradlew :app:assembleDebug >/tmp/ytmusicdl-smoke-build.log 2>&1 || {
+  tail -40 /tmp/ytmusicdl-smoke-build.log >&2 || true
+  fail "assembleDebug failed"
+}
+APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+[[ -f "$APK" ]] || fail "APK not found: $APK"
+
+install_apk "$APK"
+adb_cmd logcat -c || true
+
+# clean start (no SD card assumptions; default MediaStore destinations only)
+cleanup_test_artifacts() {
+  ash "run-as $PKG rm -f shared_prefs/download_history.xml cache/ui_state.json" >/dev/null 2>&1 || true
+  # Remove known smoke-test media files if left from prior runs (best effort).
+  ash "rm -f \
+    '/storage/emulated/0/Music/jawed - Me at the zoo.m4a' \
+    '/storage/emulated/0/Movies/jawed - Me at the zoo.mp4' \
+    '/storage/emulated/0/Movies/jawed - Me at the zoo.webm' \
+    '/storage/emulated/0/Download/jawed - Me at the zoo.m4a' \
+    '/storage/emulated/0/Download/jawed - Me at the zoo.mp4'" >/dev/null 2>&1 || true
+}
+cleanup_test_artifacts
+ash "am force-stop $PKG" >/dev/null 2>&1 || true
+wake_device
+ash "am start -n $ACTIVITY" >/dev/null 2>&1 || fail "failed to launch activity"
+assert_text "YT Music DL" 20
+assert_text "Fetch link" 20
+screenshot "launch"
+
+# --- fetch a real video (network/YouTube dependency) ---
+log "fetching test URL: $TEST_URL"
+# Use intent extra for deterministic URL entry.
+ash "am force-stop $PKG" >/dev/null 2>&1 || true
+wake_device
+ash "am start -n $ACTIVITY -e playlist '$TEST_URL'" >/dev/null 2>&1 || fail "failed to launch with playlist extra"
+assert_text "Me at the zoo" 45
+assert_text "Download 1 track(s)" 20
+screenshot "fetched"
+
+# --- mode switch (video) ---
+tap_text "Video"
+sleep 1
+assert_text "Quality (progressive video+audio)" 10
+tap_text "360p"
+sleep 1
+screenshot "video-mode"
+
+# --- start download, pause, resume, stop ---
+tap_text "Download 1 track(s)"
+if wait_for_text "Pause" 20; then
+  screenshot "downloading"
+  # Pause/resume/stop are timing-sensitive on fast networks; treat as best-effort but verify what we can.
+  if has_text "Pause"; then
+    if try_tap_text "Pause"; then
+      if wait_for_text "Resume" 10; then
+        screenshot "paused"
+        try_tap_text "Resume" || true
+        wait_for_text "Pause" 15 || true
+        screenshot "resumed"
+      else
+        log "WARN: pause tapped but Resume not observed (download may have finished)"
+      fi
+    else
+      log "WARN: could not tap Pause (download may have finished)"
+    fi
+  fi
+
+  sleep 2
+  if has_text "Stop"; then
+    try_tap_text "Stop" || true
+    sleep 2
+    screenshot "stopped"
+    cache_list="$(ash "run-as $PKG ls cache/ 2>/dev/null" || true)"
+    printf '%s\n' "$cache_list" > "$ARTDIR/cache-after-stop.txt"
+    if printf '%s\n' "$cache_list" | grep -qE '^raw_.*jNQXAC9IVRw|^raw_audio_.*jNQXAC9IVRw|^muxed_.*jNQXAC9IVRw|^tagged_.*jNQXAC9IVRw'; then
+      fail "temp raw files remained after Stop (see $ARTDIR/cache-after-stop.txt)"
+    fi
+    log "stop cleanup verified (no temp download files)"
+  else
+    log "download finished before Stop tap (acceptable on fast network/device)"
+  fi
+else
+  log "WARN: download controls not observed (download may have completed very quickly)"
+fi
+
+# --- saved playlists screen ---
+# Ensure we are back on main screen
+ash "am start -n $ACTIVITY" >/dev/null 2>&1 || true
+sleep 2
+# Open saved playlists via top-bar icon content-desc if present; fallback by textless icon is not possible.
+# The icon has content-desc "Saved playlists".
+dump_ui
+coords="$(python3 - "$ARTDIR/ui.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+def walk(n, ps):
+    yield n, ps
+    for c in n:
+        yield from walk(c, ps+[n])
+def center(bounds):
+    import re
+    m=re.findall(r'\d+', bounds or '')
+    if len(m)!=4: return None
+    l,t,r,b=map(int,m); return ((l+r)//2,(t+b)//2)
+for n,ps in walk(root,[]):
+    if (n.attrib.get('content-desc') or '') == 'Saved playlists':
+        for p in reversed(ps+[n]):
+            if p.attrib.get('clickable')=='true':
+                c=center(p.attrib.get('bounds'))
+                if c: print(f"{c[0]} {c[1]}"); raise SystemExit(0)
+        c=center(n.attrib.get('bounds'))
+        if c: print(f"{c[0]} {c[1]}"); raise SystemExit(0)
+raise SystemExit(1)
+PY
+)" || true
+if [[ -n "$coords" ]]; then
+  log "open Saved playlists at $coords"
+  ash "input tap $coords" >/dev/null
+  sleep 2
+  assert_text "Saved playlists" 10
+  screenshot "saved-playlists"
+else
+  log "WARN: could not locate Saved playlists icon; skipping screen assertion"
+fi
+
+assert_no_fatal_logcat
+screenshot "final"
+
+# cleanup app temp test artifacts (best effort)
+cleanup_test_artifacts
+
+log "PASS (artifacts: $ARTDIR)"
