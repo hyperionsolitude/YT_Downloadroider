@@ -278,6 +278,7 @@ class DownloadService : Service() {
         if (!_state.value.running || _state.value.paused) return
         pausedByUser = true
         worker?.cancel()
+        runCatching { MusicExtractor.http.dispatcher.cancelAll() }
         _state.update { state ->
             state.copy(
                 running = true,
@@ -311,6 +312,7 @@ class DownloadService : Service() {
         }
         stoppedByUser = true
         worker?.cancel()
+        runCatching { MusicExtractor.http.dispatcher.cancelAll() }
         cleanupTempFiles(tracks)
         _state.update { state ->
             state.copy(
@@ -437,9 +439,9 @@ class DownloadService : Service() {
                                     }
                                     setItem(track.videoId, ItemProgress(Status.DONE, 1f, mode = mode))
                                 } catch (e: CancellationException) {
-                                    if (pausedByUser || stoppedByUser) throw e
                                     throw e
                                 } catch (t: Throwable) {
+                                    if (pausedByUser || stoppedByUser) throw CancellationException("Download canceled by user", t)
                                     Log.e(TAG, "Failed to download ${track.title}", t)
                                     val unavailable =
                                         t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
@@ -532,6 +534,7 @@ class DownloadService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                if (pausedByUser || stoppedByUser) throw CancellationException("Download canceled by user", t)
                 lastError = t
                 Log.w(TAG, "Attempt ${attempt + 1} failed for ${track.title}", t)
                 val unavailable =
