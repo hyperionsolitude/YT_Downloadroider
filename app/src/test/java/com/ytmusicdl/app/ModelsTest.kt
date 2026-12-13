@@ -59,6 +59,7 @@ class ModelsTest {
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://www.youtube.com/watch?si=x&v=dQw4w9WgXcQ&list=PLy"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://youtu.be/dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://youtu.be/dQw4w9WgXcQ?si=abc"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://www.youtube.com/live/dQw4w9WgXcQ?si=abc"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://www.youtube.com/embed/dQw4w9WgXcQ"))
