@@ -74,6 +74,7 @@ class ModelsTest {
         assertTrue(looksLikeYouTubeUrl("https://m.youtube.com/shorts/abc"))
         assertFalse(looksLikeYouTubeUrl("https://example.com/watch?v=abc"))
         assertFalse(looksLikeYouTubeUrl("https://notyoutube.com/watch?v=abc"))
+        assertFalse(looksLikeYouTubeUrl("file://youtube.com/watch?v=abc"))
     }
 
     @Test
