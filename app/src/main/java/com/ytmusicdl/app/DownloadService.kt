@@ -208,6 +208,8 @@ class DownloadService : Service() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
         // Notification channels exist at minSdk (26), so no version guard is needed.
+        // Remove legacy channel from pre-lockscreen-visible builds.
+        runCatching { manager.deleteNotificationChannel("downloads") }
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
@@ -216,6 +218,7 @@ class DownloadService : Service() {
             ).apply {
                 setSound(null, null)
                 enableVibration(false)
+                setShowBadge(false)
             },
         )
     }
