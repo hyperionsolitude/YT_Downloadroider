@@ -48,6 +48,7 @@ internal fun cleanArtist(name: String?): String {
 
 internal fun videoIdFromUrl(url: String): String {
     val lower = url.lowercase(Locale.US)
+
     fun after(marker: String): String {
         val idx = lower.indexOf(marker)
         return if (idx >= 0) url.substring(idx + marker.length) else url.substringAfterLast("/")
@@ -62,7 +63,12 @@ internal fun videoIdFromUrl(url: String): String {
             "v=" in lower -> after("v=")
             else -> url.substringAfterLast("/")
         }
-    return raw.substringBefore('?').substringBefore('&').substringBefore('#').substringBefore('/').trim()
+    return raw
+        .substringBefore('?')
+        .substringBefore('&')
+        .substringBefore('#')
+        .substringBefore('/')
+        .trim()
 }
 
 internal fun looksLikeYouTubeUrl(text: String): Boolean {

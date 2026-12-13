@@ -198,6 +198,12 @@ object FileDownloader {
                         .build()
 
                 MusicExtractor.http.newCall(request).execute().use { response ->
+                    if (response.code == 416) {
+                        // Stale/invalid range (e.g. oversized local part). Restart this chunk.
+                        partFile.delete()
+                        have = 0L
+                        throw IOException("HTTP 416 for byte range $rangeStart-${chunk.end}")
+                    }
                     if (response.code != 206) {
                         throw IOException("HTTP ${response.code} for byte range $rangeStart-${chunk.end}")
                     }
@@ -258,6 +264,11 @@ object FileDownloader {
 
                 MusicExtractor.http.newCall(request).execute().use { response ->
                     val resumeAccepted = canResume && response.code == 206
+                    if (canResume && response.code == 416) {
+                        // Stale range / server cannot satisfy resume offset; restart from scratch.
+                        temp.delete()
+                        throw IOException("HTTP 416 for audio stream (stale resume range)")
+                    }
                     if (!(response.isSuccessful || response.code == 206)) {
                         throw IOException("HTTP ${response.code} for audio stream")
                     }

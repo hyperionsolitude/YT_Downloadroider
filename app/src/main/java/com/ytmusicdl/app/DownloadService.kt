@@ -1,5 +1,6 @@
 package com.ytmusicdl.app
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaCodec
@@ -22,11 +24,9 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Log
-import android.annotation.SuppressLint
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.app.ServiceCompat
-import android.content.pm.ServiceInfo
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
@@ -199,6 +199,7 @@ class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var worker: Job? = null
+
     @Volatile private var lastNotificationAt = 0L
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -312,11 +313,14 @@ class DownloadService : Service() {
             )
         }
         releaseWakeLock()
-        val failed = _state.value.items.values.count { it.status == Status.FAILED }
-        val pausedText = buildString {
-            append("Paused • ${_state.value.finished}/${_state.value.total} done")
-            if (failed > 0) append(" • $failed failed")
-        }
+        val failed =
+            _state.value.items.values
+                .count { it.status == Status.FAILED }
+        val pausedText =
+            buildString {
+                append("Paused • ${_state.value.finished}/${_state.value.total} done")
+                if (failed > 0) append(" • $failed failed")
+            }
         publishNotification(
             text = pausedText,
             progress = overallPercent(_state.value.total),
@@ -370,11 +374,11 @@ class DownloadService : Service() {
             val name = file.name
             val owned =
                 ids.any { id ->
-                    name.startsWith("raw_${id}.") ||
-                        name.startsWith("raw_audio_${id}.") ||
-                        name.startsWith("muxed_${id}.") ||
-                        name.startsWith("tagged_${id}.") ||
-                        name.startsWith("cover_${id}.")
+                    name.startsWith("raw_$id.") ||
+                        name.startsWith("raw_audio_$id.") ||
+                        name.startsWith("muxed_$id.") ||
+                        name.startsWith("tagged_$id.") ||
+                        name.startsWith("cover_$id.")
                 }
             if (owned) {
                 runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
@@ -455,11 +459,14 @@ class DownloadService : Service() {
         val active = AtomicInteger(0)
 
         fun notifyProgress(force: Boolean = false) {
-            val failed = _state.value.items.values.count { it.status == Status.FAILED }
-            val text = buildString {
-                append("${finished.get()}/${tracks.size} done • ${active.get()} downloading")
-                if (failed > 0) append(" • $failed failed")
-            }
+            val failed =
+                _state.value.items.values
+                    .count { it.status == Status.FAILED }
+            val text =
+                buildString {
+                    append("${finished.get()}/${tracks.size} done • ${active.get()} downloading")
+                    if (failed > 0) append(" • $failed failed")
+                }
             publishNotification(
                 text = text,
                 progress = overallPercent(tracks.size),
