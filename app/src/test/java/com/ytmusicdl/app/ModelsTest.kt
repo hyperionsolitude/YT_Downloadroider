@@ -8,6 +8,14 @@ import org.junit.Test
 
 class ModelsTest {
     @Test
+    fun cleanArtist_removesTopicSuffix() {
+        assertEquals("Artist Name", cleanArtist("Artist Name - Topic"))
+        assertEquals("Artist Name", cleanArtist("Artist Name - topic"))
+        assertEquals("Artist Name", cleanArtist("  Artist Name  "))
+        assertEquals("", cleanArtist(null))
+    }
+
+    @Test
     @Suppress("StringShouldBeRawString")
     fun sanitizeFileName_replacesUnsafeCharsAndNormalizesWhitespace() {
         val input = "a\\b/c:d*e?f\"g<h>i|j  \n k"
