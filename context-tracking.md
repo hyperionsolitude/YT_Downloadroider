@@ -105,6 +105,7 @@
 - 2026-12-13 23:45+03: Made download notification lockscreen-visible/silent (new channel `downloads_progress`, PUBLIC/PROGRESS) (`3f3ab78`), hid timestamp (`bc180b7`), showed failed counts in controls/notifications (`436df86`), pushed; RMX2001 smokes PASS.
 - 2026-12-13 23:55+03: Clarified empty-state copy for video links (`3483d46`); removed stale legacy notification channel (`90786d2`).
 - 2026-12-14 00:05+03: Simplified smoke wake sequence (removed menu/swipe-up flake) (`2ed2638`); bash -n + RMX2001 smoke PASS. Added selected-duration summary and predictive back (`4bbe33d`); gate + RMX2001 smoke PASS. Pushed verified commits.
+- 2026-12-14 01:15+03: Handled stale HTTP 416 resume ranges in FileDownloader (`e61f4be`) + ktlint formatting fixes; full gate + RMX2001 smoke PASS; pushed.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
