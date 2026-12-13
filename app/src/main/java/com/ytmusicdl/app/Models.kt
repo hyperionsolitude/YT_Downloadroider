@@ -114,6 +114,8 @@ internal fun mediaCodecFlags(sampleFlags: Int): Int {
 internal fun canonicalName(name: String): String {
     val unescaped =
         name
+            .replace("&nbsp;", " ")
+            .replace("&#160;", " ")
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")

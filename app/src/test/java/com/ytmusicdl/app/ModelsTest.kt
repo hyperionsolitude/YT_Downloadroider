@@ -43,6 +43,8 @@ class ModelsTest {
     @Test
     fun canonicalName_decodesEntitiesAndNormalizes() {
         assertEquals("rock & roll", canonicalName(" Rock  &amp;  Roll "))
+        assertEquals("a b", canonicalName("a&nbsp;b"))
+        assertEquals("a b", canonicalName("a&#160;b"))
     }
 
     @Test
