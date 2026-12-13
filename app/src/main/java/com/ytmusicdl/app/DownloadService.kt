@@ -353,21 +353,20 @@ class DownloadService : Service() {
     }
 
     private fun cleanupTempFiles(tracks: List<Track>) {
-        tracks.forEach { track ->
-            cacheDir.listFiles()?.forEach { file ->
-                val name = file.name
-                val owned =
-                    name.startsWith("raw_${track.videoId}.") ||
-                        name.startsWith("raw_audio_${track.videoId}.") ||
-                        name.startsWith("muxed_${track.videoId}.") ||
-                        name.startsWith("tagged_${track.videoId}.") ||
-                        name.startsWith("cover_${track.videoId}.")
-                val partOwned =
-                    (name.startsWith("raw_${track.videoId}.") || name.startsWith("raw_audio_${track.videoId}.")) &&
-                        (name.endsWith(".parts") || name.endsWith(".part"))
-                if (owned || partOwned) {
-                    runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
+        val ids = tracks.map { it.videoId }.toHashSet()
+        if (ids.isEmpty()) return
+        cacheDir.listFiles()?.forEach { file ->
+            val name = file.name
+            val owned =
+                ids.any { id ->
+                    name.startsWith("raw_${id}.") ||
+                        name.startsWith("raw_audio_${id}.") ||
+                        name.startsWith("muxed_${id}.") ||
+                        name.startsWith("tagged_${id}.") ||
+                        name.startsWith("cover_${id}.")
                 }
+            if (owned) {
+                runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
             }
         }
     }
