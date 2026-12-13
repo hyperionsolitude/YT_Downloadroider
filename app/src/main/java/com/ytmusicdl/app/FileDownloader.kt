@@ -179,7 +179,11 @@ object FileDownloader {
         val expected = chunk.length
         var attempt = 0
         while (true) {
-            val have = partFile.length().coerceIn(0, expected)
+            var have = partFile.length().coerceAtLeast(0L)
+            if (have > expected) {
+                partFile.delete()
+                have = 0L
+            }
             if (have == expected) return
 
             var chunkWritten = 0L
