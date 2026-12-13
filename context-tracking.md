@@ -99,6 +99,7 @@
 - 2026-12-13 20:42+03: Fixed smoke timeout hang (macOS timeout) with python3/shell watcher (`220cb10`,`eb08499`,`71e871b`); smokes PASS.
 - 2026-12-13 21:39+03: Synced canonical repo (`f0d8061` "Block redundant rebuild and smoke loops"). Committed onDestroy foreground cleanup (`f79a226`, gate green). Updated smoke script to skip rebuild when APK is current (`bac130f`); RMX2001 smoke PASS.
 - 2026-12-13 22:20+03: Updated canonical instructions/skill for FIFO device smoke queue (`e44f799`, pushed). Implemented FIFO queue tickets in `scripts/device_smoke_test.sh` (`d2f3abe`); bash -n and RMX2001 smoke PASS.
+- 2026-12-13 22:28+03: Fixed smoke local-lock cleanup leak on non-owned exit paths (`dd0c5c4`); bash -n and RMX2001 smoke PASS.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
