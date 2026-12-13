@@ -66,8 +66,10 @@ cleanup() {
   fi
   if [[ "$LOCK_OWNED" == "1" ]]; then
     ash "rm -f $LOCK; rmdir $LOCKD 2>/dev/null" >/dev/null 2>&1 || true
-    rmdir "$LOCAL_LOCK" >/dev/null 2>&1 || true
     log "released device lock"
+  fi
+  if [[ -n "$LOCAL_LOCK" ]]; then
+    rmdir "$LOCAL_LOCK" >/dev/null 2>&1 || true
   fi
   # best-effort restore sleep and put device to sleep
   ash "svc power stayon false" >/dev/null 2>&1 || true
