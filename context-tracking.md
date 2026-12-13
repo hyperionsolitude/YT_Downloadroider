@@ -96,6 +96,8 @@
 - 2026-12-13 16:55+03: Committed `8bee65a` unicode sanitizeFileName test. Full gate green.
 - 2026-12-13 17:00+03: Periodic smoke PASS on RMX2001; full gate green (cache). No new code issues found in audit.
 - 2026-12-13 18:55+03: Re-synced canonical Agent_Instructions (`1c76fd7`); found unapplied smoke-cleanup directive (`0544b3e`). Updated `scripts/device_smoke_test.sh` to force-stop app and send sleep keyevent on exit (`065fe24`); smoke PASS and device confirmed asleep.
+- 2026-12-13 20:42+03: Fixed smoke timeout hang (macOS timeout) with python3/shell watcher (`220cb10`,`eb08499`,`71e871b`); smokes PASS.
+- 2026-12-13 21:39+03: Synced canonical repo (`f0d8061` "Block redundant rebuild and smoke loops"). Committed onDestroy foreground cleanup (`f79a226`, gate green). Updated smoke script to skip rebuild when APK is current (`bac130f`); RMX2001 smoke PASS.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
