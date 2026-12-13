@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Log
+import android.annotation.SuppressLint
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.app.ServiceCompat
@@ -239,6 +240,7 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
+    @SuppressLint("InlinedApi")
     private fun startQueue(
         intent: Intent,
         resume: Boolean,

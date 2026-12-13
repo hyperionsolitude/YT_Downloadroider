@@ -45,6 +45,13 @@ android {
         compose = true
     }
 
+    lint {
+        // We don't own youtube.com domains (no app-link verification) and the
+        // multi-data VIEW filter is intentional. Selected-photo access is not
+        // used; the app reads audio/video via MediaStore/SAF.
+        disable += setOf("AppLinkWarning", "IntentFilterUniqueDataAttributes", "SelectedPhotoAccess")
+    }
+
     packaging {
         resources {
             excludes +=
