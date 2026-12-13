@@ -85,6 +85,8 @@
 - 2026-12-13 16:20+03: Smoke PASS on RMX2001 after foreground-type/filename batches.
 - 2026-12-13 16:22+03: Committed `2c904b0` initial queue notification uses indeterminate progress. Full gate green.
 - 2026-12-13 16:23+03: Committed `33cc8e8` clearer "Nothing new to download" completion message. Full gate green.
+- 2026-12-13 16:23+03: Committed `8937e85` README feature updates (retry/share intent/notification actions). 
+- 2026-12-13 16:23+03: Smoke PASS on RMX2001 (release APK) after latest batches; artifacts cleaned.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
