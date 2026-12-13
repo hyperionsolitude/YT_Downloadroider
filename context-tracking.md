@@ -77,6 +77,7 @@
 - 2026-12-13 15:50+03: Committed `3adafe5` videoIdFromUrl handles shorts/live/embed/v and case-insensitive markers; added tests. Full gate green.
 - 2026-12-13 15:53+03: Committed `8487e30` canonicalName decodes &nbsp;/&#160;; added tests. Full gate green.
 - 2026-12-13 15:55+03: Committed `2c83285` extractYouTubeUrl angle-bracket test. Full gate green.
+- 2026-12-13 16:00+03: Device smoke PASS on RMX2001 (release APK) after videoIdFromUrl/canonicalName/Models test batches; artifacts cleaned.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
