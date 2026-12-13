@@ -272,8 +272,8 @@ class DownloadService : Service() {
             NOTIFICATION_ID,
             notification(
                 text = if (resume) "Resuming downloads…" else "Preparing ${tracks.size} track(s)…",
-                progress = overallPercent(tracks.size),
-                indeterminate = !resume,
+                progress = 0,
+                indeterminate = true,
                 ongoing = true,
             ),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
