@@ -66,12 +66,8 @@ internal fun videoIdFromUrl(url: String): String {
 }
 
 internal fun looksLikeYouTubeUrl(text: String): Boolean {
-    val lower = text.lowercase(Locale.US)
-    return "youtube.com/" in lower ||
-        "youtu.be/" in lower ||
-        "music.youtube.com/" in lower ||
-        "youtube.com/watch" in lower ||
-        "youtube.com/playlist" in lower
+    val host = runCatching { java.net.URI(text.trim()).host?.lowercase(Locale.US) }.getOrNull() ?: return false
+    return host == "youtube.com" || host == "youtu.be" || host.endsWith(".youtube.com")
 }
 
 internal fun extractYouTubeUrl(text: String): String? =
