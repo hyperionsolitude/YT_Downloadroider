@@ -877,7 +877,7 @@ private fun DownloadBar(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
                         onClick = onDownload,
-                        enabled = selectedCount > 0 && enoughSpace,
+                        enabled = selectedCount > 0 && enoughSpace && !download.running,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(painterResource(R.drawable.ic_download), contentDescription = null)
@@ -888,7 +888,7 @@ private fun DownloadBar(
                 val failedCount = download.items.values.count { it.status == DownloadService.Status.FAILED || it.status == DownloadService.Status.CANCELED }
                 if (failedCount > 0) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = onRetryFailed, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onRetryFailed, enabled = !download.running, modifier = Modifier.fillMaxWidth()) {
                         Text("Retry failed/stopped ($failedCount)")
                     }
                 }

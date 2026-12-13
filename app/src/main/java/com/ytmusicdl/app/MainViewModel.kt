@@ -285,6 +285,7 @@ class MainViewModel(
 
     /** Starts the download service; returns how many tracks were queued. */
     fun downloadSelected(): Int {
+        if (download.value.running) return 0
         val state = _ui.value
         val picked =
             state.tracks.filter {
@@ -315,6 +316,7 @@ class MainViewModel(
     }
 
     fun retryFailed(): Int {
+        if (download.value.running) return 0
         val state = _ui.value
         val failedIds =
             download.value.items
