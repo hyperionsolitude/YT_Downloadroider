@@ -290,7 +290,7 @@ assert_text() {
 
 assert_no_fatal_logcat() {
   local out
-  out="$(adb_cmd logcat -d -t 400 2>/dev/null | grep -iE 'FATAL EXCEPTION|AndroidRuntime.*com\.ytmusicdl\.app|Process: com\.ytmusicdl\.app, PID' || true)"
+  out="$(adb_cmd logcat -d -t 400 2>/dev/null | grep -iE 'AndroidRuntime.*com\.ytmusicdl\.app|Process: com\.ytmusicdl\.app, PID|FATAL EXCEPTION.*com\.ytmusicdl\.app' || true)"
   if [[ -n "$out" ]]; then
     printf '%s\n' "$out" > "$ARTDIR/fatal-logcat.txt"
     screenshot "fatal-logcat"
@@ -347,12 +347,12 @@ install_apk() {
 # --- build/install ---
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-log "building debug APK"
-./gradlew :app:assembleDebug >/tmp/ytmusicdl-smoke-build.log 2>&1 || {
+log "building release APK"
+./gradlew :app:assembleRelease >/tmp/ytmusicdl-smoke-build.log 2>&1 || {
   tail -40 /tmp/ytmusicdl-smoke-build.log >&2 || true
-  fail "assembleDebug failed"
+  fail "assembleRelease failed"
 }
-APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
 [[ -f "$APK" ]] || fail "APK not found: $APK"
 
 install_apk "$APK"
