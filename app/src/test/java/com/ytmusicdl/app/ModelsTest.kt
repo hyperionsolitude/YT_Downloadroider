@@ -91,6 +91,10 @@ class ModelsTest {
             "https://music.youtube.com/playlist?list=PL123",
             extractYouTubeUrl("<https://music.youtube.com/playlist?list=PL123>"),
         )
+        assertEquals(
+            "https://www.youtube.com/watch?v=abc123&list=PL1",
+            extractYouTubeUrl("Check https://www.youtube.com/watch?v=abc123&amp;list=PL1 now"),
+        )
         assertNull(extractYouTubeUrl("no link here"))
     }
 }

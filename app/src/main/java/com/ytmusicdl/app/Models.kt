@@ -76,7 +76,7 @@ internal fun looksLikeYouTubeUrl(text: String): Boolean {
 internal fun extractYouTubeUrl(text: String): String? =
     Regex("""https?://\S+""")
         .findAll(text)
-        .map { it.value.trimEnd(')', '.', ',', ']', '>', '"', '\'') }
+        .map { it.value.trimEnd(')', '.', ',', ']', '>', '"', '\'').replace("&amp;", "&") }
         .firstOrNull { looksLikeYouTubeUrl(it) }
 
 /** Filesystem-safe track file name (without extension). */
