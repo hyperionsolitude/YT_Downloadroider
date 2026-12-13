@@ -50,7 +50,7 @@ pick_serial() {
 }
 
 pick_serial
-LOCAL_LOCK="/tmp/android-smoke-${SERIAL}.lock"
+LOCAL_LOCK="${TMPDIR:-/tmp}/android-smoke-${SERIAL}.lock"
 
 cleanup() {
   local status=$?
@@ -348,8 +348,8 @@ install_apk() {
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 log "building release APK"
-./gradlew :app:assembleRelease >/tmp/ytmusicdl-smoke-build.log 2>&1 || {
-  tail -40 /tmp/ytmusicdl-smoke-build.log >&2 || true
+./gradlew :app:assembleRelease >"${TMPDIR:-/tmp}/ytmusicdl-smoke-build.log" 2>&1 || {
+  tail -40 "${TMPDIR:-/tmp}/ytmusicdl-smoke-build.log" >&2 || true
   fail "assembleRelease failed"
 }
 APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
