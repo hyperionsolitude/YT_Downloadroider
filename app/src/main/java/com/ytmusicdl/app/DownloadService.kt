@@ -1022,6 +1022,7 @@ class DownloadService : Service() {
                 .setOngoing(ongoing)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
+                .setShowWhen(false)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
 
