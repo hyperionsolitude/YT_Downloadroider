@@ -79,6 +79,12 @@
 - 2026-12-13 15:55+03: Committed `2c83285` extractYouTubeUrl angle-bracket test. Full gate green.
 - 2026-12-13 16:00+03: Device smoke PASS on RMX2001 (release APK) after videoIdFromUrl/canonicalName/Models test batches; artifacts cleaned.
 - 2026-12-13 16:05+03: Committed `65346f5` and `c596649`: tightened looksLikeYouTubeUrl to parsed http(s) host allowlist (youtube.com/*.youtube.com/youtu.be), blocking spoofed hosts/schemes; regression tests added. Full gate green.
+- 2026-12-13 16:10+03: Committed `837d335` startForeground uses ServiceCompat with FOREGROUND_SERVICE_TYPE_DATA_SYNC. Smoke PASS on RMX2001.
+- 2026-12-13 16:15+03: Committed `558e892` stale-cache cleanup skips unknown mtime (0). Full gate green.
+- 2026-12-13 16:18+03: Committed `1979e56` filename base avoids blank artist/title separators. Full gate green.
+- 2026-12-13 16:20+03: Smoke PASS on RMX2001 after foreground-type/filename batches.
+- 2026-12-13 16:22+03: Committed `2c904b0` initial queue notification uses indeterminate progress. Full gate green.
+- 2026-12-13 16:23+03: Committed `33cc8e8` clearer "Nothing new to download" completion message. Full gate green.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
