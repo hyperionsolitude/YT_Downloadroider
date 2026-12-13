@@ -588,7 +588,13 @@ class DownloadService : Service() {
         val title = resolved.title.ifBlank { track.title }
         val artist = resolved.artist.ifBlank { track.artist }
         val extension = resolved.extension
-        val fileName = "${sanitizeFileName("$artist - $title")}.$extension"
+        val base =
+            listOf(artist, title)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" - ")
+                .ifBlank { track.videoId }
+        val fileName = "${sanitizeFileName(base)}.$extension"
         var publishedName = fileName
         val raw = File(cacheDir, "raw_${track.videoId}.$extension")
         val rawAudio = File(cacheDir, "raw_audio_${track.videoId}.${if (extension == "webm") "webm" else "m4a"}")
