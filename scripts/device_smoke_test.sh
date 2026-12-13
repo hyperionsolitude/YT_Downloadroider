@@ -56,13 +56,17 @@ cleanup() {
   local status=$?
   set +e
   ash "rm -f /sdcard/__smoke_ui.xml" >/dev/null 2>&1 || true
+  # Close the tested app so the device is not left with it in foreground.
+  ash "am force-stop $PKG" >/dev/null 2>&1 || true
   if [[ "$LOCK_OWNED" == "1" ]]; then
     ash "rm -f $LOCK; rmdir ${LOCK}.d 2>/dev/null" >/dev/null 2>&1 || true
     rmdir "$LOCAL_LOCK" >/dev/null 2>&1 || true
     log "released device lock"
   fi
-  # best-effort restore sleep
+  # best-effort restore sleep and put device to sleep
   ash "svc power stayon false" >/dev/null 2>&1 || true
+  ash "input keyevent 223" >/dev/null 2>&1 || true
+  log "device sleep requested"
   # Keep artifacts on failure for debugging; clean on success.
   if [[ "$status" == "0" && -d "${ARTDIR:-}" ]]; then
     rm -rf "$ARTDIR" >/dev/null 2>&1 || true
