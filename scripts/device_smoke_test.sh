@@ -305,12 +305,8 @@ assert_no_fatal_logcat() {
 
 run_with_timeout() {
   local secs="$1"; shift
-  if command -v gtimeout >/dev/null 2>&1; then
-    gtimeout "${secs}s" "$@"
-  elif command -v timeout >/dev/null 2>&1; then
-    # timeout may not be able to exec shell functions; only pass real commands.
-    timeout "${secs}s" "$@"
-  elif command -v python3 >/dev/null 2>&1; then
+  # Prefer python3: macOS /usr/bin/timeout can hang/behave unexpectedly.
+  if command -v python3 >/dev/null 2>&1; then
     python3 - "$secs" "$@" <<'PYTO'
 import subprocess, sys
 secs=int(sys.argv[1]); cmd=sys.argv[2:]
@@ -320,6 +316,10 @@ try:
 except subprocess.TimeoutExpired:
     sys.exit(124)
 PYTO
+  elif command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "${secs}s" "$@"
+  elif command -v timeout >/dev/null 2>&1; then
+    timeout "${secs}s" "$@"
   else
     "$@"
   fi
