@@ -144,7 +144,7 @@ class MainViewModel(
                     _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(getApplication())) }
                     persistUiState()
 
-                    if (autoDownloadFirst > 0 && result.tracks.isNotEmpty()) {
+                    if (autoDownloadFirst > 0 && result.tracks.isNotEmpty() && !download.value.running) {
                         val pending =
                             result.tracks
                                 .filter { it.videoId !in downloaded }
