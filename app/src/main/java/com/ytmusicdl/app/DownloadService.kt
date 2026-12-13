@@ -1057,6 +1057,7 @@ class DownloadService : Service() {
         worker?.cancel()
         scope.cancel()
         releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         _state.update { it.copy(running = false, current = null) }
         super.onDestroy()
     }
