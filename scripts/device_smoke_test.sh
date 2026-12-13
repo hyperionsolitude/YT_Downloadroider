@@ -213,8 +213,6 @@ acquire_device_lock
 wake_device() {
   ash "input keyevent 224" >/dev/null 2>&1 || true
   ash "wm dismiss-keyguard" >/dev/null 2>&1 || true
-  ash "input keyevent 82" >/dev/null 2>&1 || true
-  ash "input swipe 540 1800 540 800 300" >/dev/null 2>&1 || true
   ash "svc power stayon true" >/dev/null 2>&1 || true
 }
 mute_device() {
