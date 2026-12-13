@@ -35,6 +35,12 @@ class ModelsTest {
     }
 
     @Test
+    fun sanitizeFileName_preservesUnicodeText() {
+        assertEquals("Café ☕", sanitizeFileName("Café ☕"))
+        assertEquals("東京 song", sanitizeFileName("東京 song"))
+    }
+
+    @Test
     fun playlistFolder_sanitizesAndLimits() {
         assertEquals("My Playlist", DownloadSettings.playlistFolder("My Playlist"))
         assertEquals("A_B_C", DownloadSettings.playlistFolder("A/B:C"))
