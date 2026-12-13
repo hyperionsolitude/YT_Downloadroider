@@ -89,7 +89,7 @@ class DownloadService : Service() {
         const val EXTRA_MODE = "extra_mode"
         const val EXTRA_VIDEO_QUALITY = "extra_video_quality"
 
-        private const val CHANNEL_ID = "downloads"
+        private const val CHANNEL_ID = "downloads_progress"
         private const val NOTIFICATION_ID = 42
         private const val MAX_COVER_SIDE = 1000
         private const val MAX_ATTEMPTS = 3
@@ -212,8 +212,11 @@ class DownloadService : Service() {
             NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.notification_channel_downloads),
-                NotificationManager.IMPORTANCE_LOW,
-            ),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                setSound(null, null)
+                enableVibration(false)
+            },
         )
     }
 
@@ -1017,6 +1020,10 @@ class DownloadService : Service() {
                 .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
                 .setOngoing(ongoing)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
 
         if (indeterminate) {
             builder.setProgress(0, 0, true)
