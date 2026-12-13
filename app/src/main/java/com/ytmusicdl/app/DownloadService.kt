@@ -24,6 +24,8 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.app.ServiceCompat
+import android.content.pm.ServiceInfo
 import androidx.core.graphics.scale
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
@@ -265,7 +267,8 @@ class DownloadService : Service() {
         }
 
         acquireWakeLock()
-        startForeground(
+        ServiceCompat.startForeground(
+            this,
             NOTIFICATION_ID,
             notification(
                 text = if (resume) "Resuming downloads…" else "Preparing ${tracks.size} track(s)…",
@@ -273,6 +276,7 @@ class DownloadService : Service() {
                 indeterminate = !resume,
                 ongoing = true,
             ),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
 
         worker?.cancel()
