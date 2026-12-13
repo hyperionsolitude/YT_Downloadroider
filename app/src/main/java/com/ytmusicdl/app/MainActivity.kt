@@ -917,6 +917,16 @@ private fun DownloadRunningControls(
             },
         style = MaterialTheme.typography.bodySmall,
     )
+    download.current?.takeIf { it.isNotBlank() }?.let { current ->
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = current,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
     Spacer(Modifier.height(6.dp))
     LinearProgressIndicator(
         modifier = Modifier.fillMaxWidth(),
