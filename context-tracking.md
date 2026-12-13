@@ -78,6 +78,7 @@
 - 2026-12-13 15:53+03: Committed `8487e30` canonicalName decodes &nbsp;/&#160;; added tests. Full gate green.
 - 2026-12-13 15:55+03: Committed `2c83285` extractYouTubeUrl angle-bracket test. Full gate green.
 - 2026-12-13 16:00+03: Device smoke PASS on RMX2001 (release APK) after videoIdFromUrl/canonicalName/Models test batches; artifacts cleaned.
+- 2026-12-13 16:05+03: Committed `65346f5` and `c596649`: tightened looksLikeYouTubeUrl to parsed http(s) host allowlist (youtube.com/*.youtube.com/youtu.be), blocking spoofed hosts/schemes; regression tests added. Full gate green.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
