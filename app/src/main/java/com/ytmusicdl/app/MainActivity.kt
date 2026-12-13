@@ -908,10 +908,14 @@ private fun DownloadRunningControls(
     onStop: () -> Unit,
 ) {
     val statusLabel = if (download.paused) "Paused" else "Downloading"
+    val failed = download.items.values.count { it.status == DownloadService.Status.FAILED }
     Text(
         text =
             if (download.total > 0) {
-                "$statusLabel • ${download.finished}/${download.total} done"
+                buildString {
+                    append("$statusLabel • ${download.finished}/${download.total} done")
+                    if (failed > 0) append(" • $failed failed")
+                }
             } else {
                 "$statusLabel…"
             },

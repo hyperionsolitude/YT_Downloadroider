@@ -309,8 +309,13 @@ class DownloadService : Service() {
             )
         }
         releaseWakeLock()
+        val failed = _state.value.items.values.count { it.status == Status.FAILED }
+        val pausedText = buildString {
+            append("Paused • ${_state.value.finished}/${_state.value.total} done")
+            if (failed > 0) append(" • $failed failed")
+        }
         publishNotification(
-            text = "Paused • ${_state.value.finished}/${_state.value.total} done",
+            text = pausedText,
             progress = overallPercent(_state.value.total),
             indeterminate = false,
             ongoing = false,
@@ -447,8 +452,13 @@ class DownloadService : Service() {
         val active = AtomicInteger(0)
 
         fun notifyProgress(force: Boolean = false) {
+            val failed = _state.value.items.values.count { it.status == Status.FAILED }
+            val text = buildString {
+                append("${finished.get()}/${tracks.size} done • ${active.get()} downloading")
+                if (failed > 0) append(" • $failed failed")
+            }
             publishNotification(
-                text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                text = text,
                 progress = overallPercent(tracks.size),
                 indeterminate = false,
                 ongoing = true,
