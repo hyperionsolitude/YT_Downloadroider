@@ -305,16 +305,20 @@ assert_no_fatal_logcat() {
 
 run_with_timeout() {
   local secs="$1"; shift
-  # Use python3: macOS /usr/bin/timeout can hang/behave unexpectedly.
-  python3 - "$secs" "$@" <<'PYTO'
-import subprocess, sys
-secs=int(sys.argv[1]); cmd=sys.argv[2:]
-try:
-    r=subprocess.run(cmd, timeout=secs)
-    sys.exit(r.returncode)
-except subprocess.TimeoutExpired:
-    sys.exit(124)
-PYTO
+  "$@" &
+  local cmd_pid=$!
+  (
+    sleep "$secs"
+    kill "$cmd_pid" 2>/dev/null || true
+    sleep 2
+    kill -9 "$cmd_pid" 2>/dev/null || true
+  ) &
+  local watcher=$!
+  local rc=0
+  wait "$cmd_pid" 2>/dev/null || rc=$?
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  return "$rc"
 }
 
 install_apk() {
