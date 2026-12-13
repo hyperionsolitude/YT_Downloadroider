@@ -381,7 +381,9 @@ class DownloadService : Service() {
                     name.startsWith("tagged_") ||
                     name.startsWith("cover_")
             if (!ownedPrefix) return@forEach
-            if (now - file.lastModified() > maxAgeMs) {
+            val mtime = file.lastModified()
+            if (mtime <= 0L) return@forEach
+            if (now - mtime > maxAgeMs) {
                 runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
             }
         }
