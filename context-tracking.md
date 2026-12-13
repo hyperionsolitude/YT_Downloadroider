@@ -72,6 +72,11 @@
 - 2026-12-13 15:18+03: Committed `be244ac` FileDownloader resets oversized chunk .part files before resume. Full gate green.
 - 2026-12-13 15:22+03: Committed `52febe3` PlaylistLibrary.normalizeUrl unit tests. Full gate green.
 - 2026-12-13 15:25+03: Committed `a49a5a0` stale orphaned cache temp cleanup on fresh download start (>24h raw/muxed/tagged/cover). Full gate green.
+- 2026-12-13 15:35+03: Committed `09b5d24` disabled Download/Retry while a queue is active (UI + ViewModel guard). Smoke PASS on RMX2001 after install.
+- 2026-12-13 15:42+03: Committed `e014707` DownloadSettings.estimateBytes unit tests. Full gate green.
+- 2026-12-13 15:50+03: Committed `3adafe5` videoIdFromUrl handles shorts/live/embed/v and case-insensitive markers; added tests. Full gate green.
+- 2026-12-13 15:53+03: Committed `8487e30` canonicalName decodes &nbsp;/&#160;; added tests. Full gate green.
+- 2026-12-13 15:55+03: Committed `2c83285` extractYouTubeUrl angle-bracket test. Full gate green.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
