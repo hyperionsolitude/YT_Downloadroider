@@ -132,6 +132,7 @@ acquire_device_lock() {
   LOCK_OWNED=1
   log "acquired device lock on $SERIAL"
 log "device: $(adb_cmd shell getprop ro.product.model 2>/dev/null || echo unknown) / $(adb_cmd shell getprop ro.build.version.release 2>/dev/null || echo unknown)"
+log "app version: $(adb_cmd shell dumpsys package "$PKG" 2>/dev/null | grep versionName | head -1 | sed 's/.*versionName=//' || echo unknown)"
 }
 
 acquire_local_lock
