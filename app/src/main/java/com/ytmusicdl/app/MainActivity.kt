@@ -407,10 +407,18 @@ private fun MainScreen(viewModel: MainViewModel) {
                                             )
                                         }
                                     }
+                                    val selectedDuration =
+                                        state.tracks
+                                            .asSequence()
+                                            .filter { it.videoId in state.selected }
+                                            .map { it.durationSeconds }
+                                            .filter { it > 0 }
+                                            .sum()
                                     Text(
                                         text =
                                             buildString {
                                                 append("${state.tracks.size} tracks • ${state.selected.size} selected")
+                                                if (selectedDuration > 0) append(" • ${formatDuration(selectedDuration)}")
                                                 if (state.checkingDownloads) {
                                                     append(" • checking already downloaded files…")
                                                 } else {
