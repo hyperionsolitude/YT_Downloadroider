@@ -113,16 +113,6 @@ object DownloadHistory {
         }.onFailure { Log.w(TAG, "Could not record ${updates.size} downloaded files", it) }
     }
 
-    fun fileNameOf(
-        context: Context,
-        videoId: String,
-    ): String? {
-        val entries = readEntries(context)
-        return entries[keyOf(videoId, DownloadMode.AUDIO)]?.fileName
-            ?: entries[keyOf(videoId, DownloadMode.VIDEO)]?.fileName
-            ?: entries[videoId]?.fileName
-    }
-
     /**
      * Drops entries whose files no longer exist anywhere in the current destination.
      * Called once when the UI starts so deleted test downloads do not linger as

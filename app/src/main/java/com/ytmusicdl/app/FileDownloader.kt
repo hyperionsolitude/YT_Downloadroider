@@ -342,10 +342,6 @@ object FileDownloader {
         index: Int,
     ) = File(dir, "$CHUNK_PREFIX$index")
 
-    private fun discardParts(destination: File) {
-        File(destination.parentFile, "${destination.name}.parts").deleteRecursively()
-    }
-
     private const val CHUNK_PREFIX = "chunk_"
 
     private const val USER_AGENT =
