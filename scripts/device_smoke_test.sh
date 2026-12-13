@@ -348,12 +348,44 @@ install_apk() {
 # --- build/install ---
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-log "building release APK"
-./gradlew :app:assembleRelease >"${TMPDIR:-/tmp}/ytmusicdl-smoke-build.log" 2>&1 || {
-  tail -40 "${TMPDIR:-/tmp}/ytmusicdl-smoke-build.log" >&2 || true
-  fail "assembleRelease failed"
-}
 APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
+
+apk_is_current() {
+  [[ -f "$APK" ]] || return 1
+  python3 - "$APK" <<'PYAPK'
+import os, sys
+apk = sys.argv[1]
+apk_m = os.path.getmtime(apk)
+roots = ["app/src", "app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts",
+         "gradle.properties", "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.properties", "build_apk.sh"]
+for root in roots:
+    if not os.path.exists(root):
+        continue
+    if os.path.isfile(root):
+        if os.path.getmtime(root) > apk_m:
+            sys.exit(1)
+    else:
+        for d, _, files in os.walk(root):
+            for f in files:
+                p = os.path.join(d, f)
+                try:
+                    if os.path.getmtime(p) > apk_m:
+                        sys.exit(1)
+                except OSError:
+                    pass
+sys.exit(0)
+PYAPK
+}
+
+if apk_is_current; then
+  log "release APK is up to date; skipping build"
+else
+  log "building release APK"
+  ./gradlew :app:assembleRelease >"${TMPDIR:-/tmp}/ytmusicdl-smoke-build.log" 2>&1 || {
+    tail -40 "${TMPDIR:-/tmp}/ytmusicdl-smoke-build.log" >&2 || true
+    fail "assembleRelease failed"
+  }
+fi
 [[ -f "$APK" ]] || fail "APK not found: $APK"
 
 install_apk "$APK"
