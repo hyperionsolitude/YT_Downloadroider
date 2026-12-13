@@ -57,7 +57,8 @@ GitHub Actions builds a minified release APK (debug-signed for direct install) a
 - **Pause/Resume/Stop controls:** pause keeps partial temp files for resume; stop cancels and clears incomplete temp files (completed downloads stay).
 - **Resume:** interrupted chunked downloads resume from `.parts`; single-stream downloads retry with `Range` when possible.
 - **Retries:** transient download failures are retried; unavailable/UNPLAYABLE tracks are marked unavailable and skipped.
-- **Foreground service:** downloads continue in background with progress notification.
+- **Retry failed/stopped:** retry only failed or stopped tracks without re-downloading completed ones.
+- **Foreground service:** downloads continue in background with progress notification and Pause/Resume/Stop actions.
 
 ### Library & storage
 - **Folder picker (SAF):** choose phone/SD card destination; permission persisted.
@@ -66,6 +67,7 @@ GitHub Actions builds a minified release APK (debug-signed for direct install) a
 - **Rename before download:** edit the playlist/folder name after fetching.
 - **Already-downloaded detection:** mode-aware (audio/video tracked separately) using download history plus exact normalized title/artist/filename matching (duration-checked when available); shows checking status and downloaded count.
 - **Saved playlists:** reopenable library with destination remembered.
+- **Share/View intents:** accepts shared YouTube links and YouTube VIEW intents.
 - **Space estimate:** shows estimated size needed vs free/total space.
 
 ## How to Use
