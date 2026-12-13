@@ -441,7 +441,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         Box(modifier = Modifier.weight(1f)) {
                             if (state.tracks.isEmpty() && !state.loading) {
                                 Text(
-                                    text = "Paste a YouTube Music playlist link and tap Fetch.\nDownloads are saved to the folder above with title, artist and cover art.",
+                                    text = "Paste a YouTube playlist or video link and tap Fetch.\nDownloads are saved to the folder above with title, artist and cover art.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier =
