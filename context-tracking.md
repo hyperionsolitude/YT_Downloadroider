@@ -87,6 +87,10 @@
 - 2026-12-13 16:23+03: Committed `33cc8e8` clearer "Nothing new to download" completion message. Full gate green.
 - 2026-12-13 16:23+03: Committed `8937e85` README feature updates (retry/share intent/notification actions). 
 - 2026-12-13 16:23+03: Smoke PASS on RMX2001 (release APK) after latest batches; artifacts cleaned.
+- 2026-12-13 16:28+03: Committed `86cf528` extractYouTubeUrl unescapes &amp; in shared URLs; test added. Full gate green.
+- 2026-12-13 16:30+03: Committed `63e2499` youtu.be si-param videoId test. Full gate green.
+- 2026-12-13 16:31+03: Committed `0c777c7` smoke script uses TMPDIR for local lock/build log; syntax+smoke PASS.
+- 2026-12-13 16:36+03: Committed `0c665bf` restored READ_MEDIA_VISUAL_USER_SELECTED (Android 14 selected-access compat), suppressed false-positive lint warnings, annotated ServiceInfo dataSync constant. Full gate green; smoke PASS on RMX2001.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
