@@ -897,8 +897,10 @@ class DownloadService : Service() {
         val now = System.currentTimeMillis()
         if (!force && now - lastNotificationAt < 400) return
         lastNotificationAt = now
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification(text, progress, indeterminate, ongoing))
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(NOTIFICATION_ID, notification(text, progress, indeterminate, ongoing))
+        }
     }
 
     /**
