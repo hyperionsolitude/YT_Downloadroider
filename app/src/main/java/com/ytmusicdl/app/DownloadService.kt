@@ -524,7 +524,7 @@ class DownloadService : Service() {
                 if (unavailable > 0) add("$unavailable unavailable")
                 if (failed > 0) add("$failed failed")
             }
-        val summary = parts.joinToString(", ").ifBlank { "Nothing to do" }
+        val summary = parts.joinToString(", ").ifBlank { "Nothing new to download" }
 
         publishNotification(
             text = "Finished • $summary",
