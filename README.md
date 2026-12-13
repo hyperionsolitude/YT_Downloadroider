@@ -91,9 +91,10 @@ adb shell am start -n com.ytmusicdl.app/.MainActivity \
 
 Workflow: `.github/workflows/android-release.yml`
 
-- Triggers on **pushes affecting app/build/workflow/Gradle paths** and **manual dispatch**
-- Builds release APK (minified, R8 + resource shrink) using JDK 17 + Android SDK 37.2
-- Uploads APK artifact
+- Triggers on a **daily schedule (03:00 GMT+3 / 00:00 UTC)** and **manual dispatch**
+- Skips when there are no app-relevant commits since the last `build-*` tag
+- Runs unit tests, lint, ktlint, detekt, then builds release APK (minified, R8 + resource shrink) using JDK 17 + Android SDK 37.2
+- Uploads QA reports and APK artifact
 - Creates a GitHub release with the APK attached
 
 ## How It Works (Brief)
