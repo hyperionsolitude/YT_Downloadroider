@@ -100,6 +100,11 @@
 - 2026-12-13 21:39+03: Synced canonical repo (`f0d8061` "Block redundant rebuild and smoke loops"). Committed onDestroy foreground cleanup (`f79a226`, gate green). Updated smoke script to skip rebuild when APK is current (`bac130f`); RMX2001 smoke PASS.
 - 2026-12-13 22:20+03: Updated canonical instructions/skill for FIFO device smoke queue (`e44f799`, pushed). Implemented FIFO queue tickets in `scripts/device_smoke_test.sh` (`d2f3abe`); bash -n and RMX2001 smoke PASS.
 - 2026-12-13 22:28+03: Fixed smoke local-lock cleanup leak on non-owned exit paths (`dd0c5c4`); bash -n and RMX2001 smoke PASS.
+- 2026-12-13 23:05+03: Guarded notification publish against SecurityException (`32d3a3d`), skipped autodownload when queue active (`1425c38`), made notification throttle volatile (`760dd65`), pushed.
+- 2026-12-13 23:30+03: UI: show current track name in download controls (`7704b0c`).
+- 2026-12-13 23:45+03: Made download notification lockscreen-visible/silent (new channel `downloads_progress`, PUBLIC/PROGRESS) (`3f3ab78`), hid timestamp (`bc180b7`), showed failed counts in controls/notifications (`436df86`), pushed; RMX2001 smokes PASS.
+- 2026-12-13 23:55+03: Clarified empty-state copy for video links (`3483d46`); removed stale legacy notification channel (`90786d2`).
+- 2026-12-14 00:05+03: Simplified smoke wake sequence (removed menu/swipe-up flake) (`2ed2638`); bash -n + RMX2001 smoke PASS. Added selected-duration summary and predictive back (`4bbe33d`); gate + RMX2001 smoke PASS. Pushed verified commits.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
