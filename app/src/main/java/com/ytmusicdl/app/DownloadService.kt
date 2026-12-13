@@ -364,6 +364,10 @@ class DownloadService : Service() {
         }
     }
 
+    private fun checkCanceled(cause: Throwable? = null) {
+        if (pausedByUser || stoppedByUser) throw CancellationException("Download canceled by user", cause)
+    }
+
     private suspend fun runQueue(
         tracks: List<Track>,
         playlistName: String?,
@@ -413,6 +417,16 @@ class DownloadService : Service() {
         val finished = AtomicInteger(finishedCount)
         val active = AtomicInteger(0)
 
+        fun notifyProgress(force: Boolean = false) {
+            publishNotification(
+                text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
+                progress = overallPercent(tracks.size),
+                indeterminate = false,
+                ongoing = true,
+                force = force,
+            )
+        }
+
         try {
             coroutineScope {
                 pending
@@ -422,29 +436,23 @@ class DownloadService : Service() {
                                 active.incrementAndGet()
                                 setItem(track.videoId, ItemProgress(Status.RUNNING, 0f, mode = mode))
                                 _state.update { it.copy(current = track.title) }
-                                publishNotification(
-                                    text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
-                                    progress = overallPercent(tracks.size),
-                                    indeterminate = false,
-                                    ongoing = true,
-                                    force = true,
-                                )
+                                notifyProgress(force = true)
 
                                 try {
                                     downloadOne(track, playlistName, mode, videoQuality) { fraction ->
+                                        checkCanceled()
                                         setItem(track.videoId, ItemProgress(Status.RUNNING, fraction, mode = mode))
-                                        publishNotification(
-                                            text = "${finished.get()}/${tracks.size} done • ${active.get()} downloading",
-                                            progress = overallPercent(tracks.size),
-                                            indeterminate = false,
-                                            ongoing = true,
-                                        )
+                                        notifyProgress()
                                     }
+                                    checkCanceled()
                                     setItem(track.videoId, ItemProgress(Status.DONE, 1f, mode = mode))
+                                    val done = finished.incrementAndGet()
+                                    _state.update { it.copy(finished = done) }
+                                    notifyProgress(force = true)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (t: Throwable) {
-                                    if (pausedByUser || stoppedByUser) throw CancellationException("Download canceled by user", t)
+                                    checkCanceled(t)
                                     Log.e(TAG, "Failed to download ${track.title}", t)
                                     val unavailable =
                                         t is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ||
@@ -459,19 +467,12 @@ class DownloadService : Service() {
                                             mode = mode,
                                         ),
                                     )
+                                    val done = finished.incrementAndGet()
+                                    _state.update { it.copy(finished = done) }
+                                    notifyProgress(force = true)
                                 } finally {
                                     active.decrementAndGet()
                                 }
-
-                                val done = finished.incrementAndGet()
-                                _state.update { it.copy(finished = done) }
-                                publishNotification(
-                                    text = "$done/${tracks.size} done • ${active.get()} downloading",
-                                    progress = overallPercent(tracks.size),
-                                    indeterminate = false,
-                                    ongoing = true,
-                                    force = true,
-                                )
                             }
                         }
                     }.awaitAll()
