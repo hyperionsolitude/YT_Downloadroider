@@ -95,6 +95,7 @@
 - 2026-12-13 16:52+03: Committed `8b3deef` cleanArtist unit test. Full gate green.
 - 2026-12-13 16:55+03: Committed `8bee65a` unicode sanitizeFileName test. Full gate green.
 - 2026-12-13 17:00+03: Periodic smoke PASS on RMX2001; full gate green (cache). No new code issues found in audit.
+- 2026-12-13 18:55+03: Re-synced canonical Agent_Instructions (`1c76fd7`); found unapplied smoke-cleanup directive (`0544b3e`). Updated `scripts/device_smoke_test.sh` to force-stop app and send sleep keyevent on exit (`065fe24`); smoke PASS and device confirmed asleep.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
