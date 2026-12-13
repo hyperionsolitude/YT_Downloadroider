@@ -59,6 +59,12 @@
 - **User-close detection:** Samsung One UI (Android 16) kills the process on swipe-away without calling `Activity.onDestroy` or `Service.onTaskRemoved`, so callback-based clearing failed. Reliable signal: persist the activity `taskId` with the snapshot and restore only when the same task id is present next launch (a system kill keeps the task; swipe/back removes it). A monotonic `SystemClock.elapsedRealtime()` stamp guards against task-id reuse after reboot. Verified on SM-M346B: `am kill` restores, recents swipe/back starts fresh.
 - **Unrecognised existing files (history gap):** A 381-track playlist showed 302 downloaded while its folder held 344 valid files. 42 files had no history entry because they pre-dated history tracking. The old fallback compared the playlist artist/title with the file name; NewPipe returns the YouTube channel (e.g. a channel-style uploader name) as `Track.artist`, so the comparison failed even when the title was identical. Fix: keep exact name matching first, then run a conservative similarity pass with Unicode-aware tokens, noise-word removal (`feat`/`official`/`video`/...), compact artist matching, and a unique-best margin. An exact distinctive title is accepted when the artist is a channel alias; generic single-word titles still require an artist match. Verified on the real library: `381 tracks • 37 selected • 344 downloaded`, and all 344 history entries had >=50% title-token overlap with their track (no false assignments).
 
+## Batch log
+- 2026-12-13: Full gate (testDebugUnitTest, lintDebug, ktlintCheck, detekt, assembleRelease) passes; release R8 minify active; release APK ~2.3MB.
+- 2026-12-13: Commit follow-ups (fetchJob cancel + CancellationException rethrow, Models.kt URL helper extraction with ModelsTest coverage, .gitignore `.kotlin/` cache) verified by clean-tree check; all gates pass.
+- 2026-12-13: Dependency audit: all declared dependencies (Coil, DocumentFile, coroutines, activity-compose, lifecycle, core-ktx, OkHttp) are used in sources; no unused dependencies found.
+- 2026-12-13 14:37:19+03:00: Long-run session started (user-requested 10 hours). Stop condition: 2026-12-14T00:37:19+03:00. Will work in verified batches until stop time.
+
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
 - Test on real device before release when possible.
