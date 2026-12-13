@@ -64,6 +64,14 @@
 - 2026-12-13: Commit follow-ups (fetchJob cancel + CancellationException rethrow, Models.kt URL helper extraction with ModelsTest coverage, .gitignore `.kotlin/` cache) verified by clean-tree check; all gates pass.
 - 2026-12-13: Dependency audit: all declared dependencies (Coil, DocumentFile, coroutines, activity-compose, lifecycle, core-ktx, OkHttp) are used in sources; no unused dependencies found.
 - 2026-12-13 14:37:19+03:00: Long-run session started (user-requested 10 hours). Stop condition: 2026-12-14T00:37:19+03:00. Will work in verified batches until stop time.
+- 2026-12-13 14:45+03: Committed `42825e3` README release-APK wording + tracking update. Full gate green before commit.
+- 2026-12-13 14:55+03: Committed `73c795e` removed unused `DownloadHistory.fileNameOf` and `FileDownloader.discardParts`. Full gate green.
+- 2026-12-13 15:05+03: Committed `6ac438f` fixed pause/stop queue accounting: canceled tasks no longer increment finished count or overwrite paused/stopped notification; added shared `checkCanceled()` guard. Full gate green.
+- 2026-12-13 15:10+03: Device smoke on RMX2001 (DIPR65LFFQEM9PP7, Android 11) initially failed on false-positive fatal logcat from `svc power stayon` shell crash (not app). Fixed smoke script; rerun PASS.
+- 2026-12-13 15:12+03: Committed `f26b369` smoke script builds release APK and filters fatal logcat to app-specific lines. Smoke PASS on RMX2001.
+- 2026-12-13 15:18+03: Committed `be244ac` FileDownloader resets oversized chunk .part files before resume. Full gate green.
+- 2026-12-13 15:22+03: Committed `52febe3` PlaylistLibrary.normalizeUrl unit tests. Full gate green.
+- 2026-12-13 15:25+03: Committed `a49a5a0` stale orphaned cache temp cleanup on fresh download start (>24h raw/muxed/tagged/cover). Full gate green.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
