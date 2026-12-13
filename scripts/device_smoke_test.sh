@@ -26,6 +26,9 @@ ACTIVITY="com.ytmusicdl.app/.MainActivity"
 PROJECT="YT_Downloadroider"
 HOST="$(hostname 2>/dev/null || echo unknown)"
 LOCK="/sdcard/.android_smoke_test.lock"
+LOCKD="/sdcard/.android_smoke_test.lock.d"
+QUEUE="/sdcard/.android_smoke_test.queue"
+TICKET=""
 LOCAL_LOCK=""
 LOCK_OWNED=0
 
@@ -58,8 +61,11 @@ cleanup() {
   ash "rm -f /sdcard/__smoke_ui.xml" >/dev/null 2>&1 || true
   # Close the tested app so the device is not left with it in foreground.
   ash "am force-stop $PKG" >/dev/null 2>&1 || true
+  if [[ -n "$TICKET" ]]; then
+    ash "rm -f $TICKET" >/dev/null 2>&1 || true
+  fi
   if [[ "$LOCK_OWNED" == "1" ]]; then
-    ash "rm -f $LOCK; rmdir ${LOCK}.d 2>/dev/null" >/dev/null 2>&1 || true
+    ash "rm -f $LOCK; rmdir $LOCKD 2>/dev/null" >/dev/null 2>&1 || true
     rmdir "$LOCAL_LOCK" >/dev/null 2>&1 || true
     log "released device lock"
   fi
@@ -104,39 +110,98 @@ lock_is_stale() {
   [[ $age -gt 1800 ]]
 }
 
-acquire_device_lock() {
-  local start now
-  start="$(date +%s)"
-  while ash "test -f $LOCK" >/dev/null 2>&1; do
-    if lock_is_stale; then
-      log "stale device lock detected (>30m); details:"
-      ash "cat $LOCK 2>/dev/null" || true
-      ash "rm -f $LOCK; rmdir ${LOCK}.d 2>/dev/null" >/dev/null 2>&1 || true
-      break
-    fi
-    now="$(date +%s)"
-    if [[ $((now - start)) -gt 1800 ]]; then
-      fail "timed out waiting for device smoke lock"
-    fi
-    log "device busy with smoke test; waiting 15s..."
-    ash "cat $LOCK 2>/dev/null" || true
-    sleep 15
-  done
-  # Acquire atomically when possible (mkdir), then write lock content.
-  if ! ash "mkdir ${LOCK}.d" >/dev/null 2>&1; then
-    # race: someone else grabbed it; re-enter wait loop
-    log "lock race detected; retrying"
-    sleep 1
-    acquire_device_lock
-    return
-  fi
+queue_ticket_name() {
+  printf '%s-%s-%s-%s.ticket' "$(date +%s)" "$HOST" "$$" "$RANDOM"
+}
+
+write_ticket() {
+  local ticket="$1"
   printf 'pkg=%s\nproject=%s\nhost=%s\npid=%s\ntime=%s\nepoch=%s\nnote=%s\n' \
     "$PKG" "$PROJECT" "$HOST" "$$" "$(date -u +%FT%TZ)" "$(date +%s)" "device smoke" \
-    | ash "cat > $LOCK"
-  LOCK_OWNED=1
-  log "acquired device lock on $SERIAL"
-log "device: $(adb_cmd shell getprop ro.product.model 2>/dev/null || echo unknown) / $(adb_cmd shell getprop ro.build.version.release 2>/dev/null || echo unknown)"
-log "app version: $(adb_cmd shell dumpsys package "$PKG" 2>/dev/null | grep versionName | head -1 | sed 's/.*versionName=//' || echo unknown)"
+    | ash "cat > $ticket"
+}
+
+oldest_ticket() {
+  ash "ls -1 $QUEUE 2>/dev/null | sort | head -n 1" | tr -d '\r'
+}
+
+clear_stale_queue_tickets() {
+  local names now name epoch
+  names="$(ash "ls -1 $QUEUE 2>/dev/null" | tr -d '\r' || true)"
+  [[ -n "$names" ]] || return 0
+  now="$(date +%s)"
+  while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    epoch="$(printf '%s' "$name" | awk -F- '{print $1}')"
+    [[ "$epoch" =~ ^[0-9]+$ ]] || continue
+    if (( now - epoch > 2700 )); then
+      log "stale queue ticket detected (>45m): $name"
+      ash "cat $QUEUE/$name 2>/dev/null" || true
+      ash "rm -f $QUEUE/$name" >/dev/null 2>&1 || true
+    fi
+  done <<< "$names"
+}
+
+acquire_device_lock() {
+  local start now oldest
+  ash "mkdir -p $QUEUE" >/dev/null 2>&1 || true
+  TICKET="$QUEUE/$(queue_ticket_name)"
+  write_ticket "$TICKET"
+  log "queued smoke ticket: $(basename "$TICKET")"
+  start="$(date +%s)"
+  while :; do
+    clear_stale_queue_tickets
+    if ash "test -f $LOCK" >/dev/null 2>&1; then
+      if lock_is_stale; then
+        log "stale device lock detected (>30m); details:"
+        ash "cat $LOCK 2>/dev/null" || true
+        ash "rm -f $LOCK; rmdir $LOCKD 2>/dev/null" >/dev/null 2>&1 || true
+      else
+        now="$(date +%s)"
+        if [[ $((now - start)) -gt 2700 ]]; then
+          fail "timed out waiting for device smoke lock queue"
+        fi
+        log "device busy with smoke test; waiting 15s..."
+        ash "cat $LOCK 2>/dev/null" || true
+        sleep 15
+        continue
+      fi
+    fi
+
+    oldest="$(oldest_ticket)"
+    if [[ -z "$oldest" ]]; then
+      # no tickets found (unexpected) - recreate ours
+      write_ticket "$TICKET"
+      sleep 1
+      continue
+    fi
+    if [[ "$(basename "$TICKET")" != "$oldest" ]]; then
+      now="$(date +%s)"
+      if [[ $((now - start)) -gt 2700 ]]; then
+        fail "timed out waiting for device smoke queue turn"
+      fi
+      log "device smoke queue: waiting for turn (my=$(basename "$TICKET") oldest=$oldest)"
+      sleep 15
+      continue
+    fi
+
+    # It's our turn: acquire atomically.
+    if ! ash "mkdir $LOCKD" >/dev/null 2>&1; then
+      log "lock race detected; retrying"
+      sleep 1
+      continue
+    fi
+    printf 'pkg=%s\nproject=%s\nhost=%s\npid=%s\ntime=%s\nepoch=%s\nnote=%s\n' \
+      "$PKG" "$PROJECT" "$HOST" "$$" "$(date -u +%FT%TZ)" "$(date +%s)" "device smoke" \
+      | ash "cat > $LOCK"
+    ash "rm -f $TICKET" >/dev/null 2>&1 || true
+    LOCK_OWNED=1
+    log "acquired device lock on $SERIAL"
+    break
+  done
+
+  log "device: $(adb_cmd shell getprop ro.product.model 2>/dev/null || echo unknown) / $(adb_cmd shell getprop ro.build.version.release 2>/dev/null || echo unknown)"
+  log "app version: $(adb_cmd shell dumpsys package "$PKG" 2>/dev/null | grep versionName | head -1 | sed 's/.*versionName=//' || echo unknown)"
 }
 
 acquire_local_lock
