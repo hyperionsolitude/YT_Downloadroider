@@ -90,6 +90,7 @@ class DownloadService : Service() {
         private const val NOTIFICATION_ID = 42
         private const val MAX_COVER_SIDE = 1000
         private const val MAX_ATTEMPTS = 3
+        private const val STALE_CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
@@ -259,6 +260,7 @@ class DownloadService : Service() {
         stoppedByUser = false
         if (!resume) {
             // Fresh start: clear any stale partial temp files for these tracks.
+            cleanupStaleCacheFiles()
             cleanupTempFiles(tracks)
         }
 
@@ -360,6 +362,23 @@ class DownloadService : Service() {
                 if (owned || partOwned) {
                     runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
                 }
+            }
+        }
+    }
+
+    /** Removes old orphaned temp files left behind by crashes/kills. */
+    private fun cleanupStaleCacheFiles(maxAgeMs: Long = STALE_CACHE_MAX_AGE_MS) {
+        val now = System.currentTimeMillis()
+        cacheDir.listFiles()?.forEach { file ->
+            val name = file.name
+            val ownedPrefix =
+                name.startsWith("raw_") ||
+                    name.startsWith("muxed_") ||
+                    name.startsWith("tagged_") ||
+                    name.startsWith("cover_")
+            if (!ownedPrefix) return@forEach
+            if (now - file.lastModified() > maxAgeMs) {
+                runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
             }
         }
     }
