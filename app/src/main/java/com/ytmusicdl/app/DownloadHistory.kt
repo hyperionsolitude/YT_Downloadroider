@@ -70,6 +70,19 @@ object DownloadHistory {
         val durationSeconds: Long? = null,
     )
 
+    private data class ScoredFile(
+        val score: Double,
+        val titleScore: Double,
+        val artistScore: Double,
+        val file: PresentFile,
+    )
+
+    private data class MatchProposal(
+        val track: Track,
+        val fileName: String,
+        val score: Double,
+    )
+
     internal data class NameMatchScore(
         val score: Double,
         val titleScore: Double,
@@ -252,14 +265,14 @@ object DownloadHistory {
         trackDurationSeconds: Long? = null,
     ): String? {
         val candidates =
-            presentFiles.filter {
-                it.name !in claimed &&
-                    modeMatchesFile(mode, it.name) &&
-                    durationMatches(trackDurationSeconds, it.durationSeconds)
-            }
-        return candidates.firstOrNull { it.canonicalBase == expected }?.name
-            ?: candidates.firstOrNull { titleOnly.isNotBlank() && it.canonicalBase == titleOnly }?.name
-            ?: candidates.firstOrNull { matchesPrefix(it.canonicalBase, expected, titleOnly) }?.name
+            presentFiles.filter { it.name !in claimed && modeMatchesFile(mode, it.name) }
+        val durationOk = candidates.filter { durationMatches(trackDurationSeconds, it.durationSeconds) }
+
+        fun pick(pool: List<PresentFile>): String? =
+            pool.firstOrNull { it.canonicalBase == expected }?.name
+                ?: pool.firstOrNull { titleOnly.isNotBlank() && it.canonicalBase == titleOnly }?.name
+                ?: pool.firstOrNull { matchesPrefix(it.canonicalBase, expected, titleOnly) }?.name
+        return pick(durationOk) ?: pick(candidates)
     }
 
     private fun durationMatches(
@@ -269,7 +282,7 @@ object DownloadHistory {
         val t = trackSeconds?.takeIf { it > 0 } ?: return true
         val f = fileSeconds?.takeIf { it > 0 } ?: return true
         val diff = kotlin.math.abs(t - f)
-        val tolerance = maxOf(4L, (maxOf(t, f) * 0.08).toLong())
+        val tolerance = maxOf(6L, (maxOf(t, f) * 0.12).toLong())
         return diff <= tolerance
     }
 
@@ -277,16 +290,31 @@ object DownloadHistory {
         track: Track,
         file: PresentFile,
     ): Boolean {
-        if (!durationMatches(track.durationSeconds, file.durationSeconds)) return false
         val titleTokens = tokensOf(track.title)
         val artistTokens = tokensOf(track.artist)
         val artistCompact = compactOf(track.artist)
-        val score = nameMatchScore(file.titleTokens, file.artistTokens, file.artistCompact, titleTokens, artistTokens, artistCompact)
-        if (score.artistScore >= FUZZY_ARTIST_HINT) return true
+        val score =
+            nameMatchScore(
+                file.titleTokens,
+                file.artistTokens,
+                file.artistCompact,
+                titleTokens,
+                artistTokens,
+                artistCompact,
+            )
         val common = file.titleTokens.count { it in titleTokens }
         val trackCoverage = if (titleTokens.isEmpty()) 1.0 else common.toDouble() / titleTokens.size
         val fileCoverage = if (file.titleTokens.isEmpty()) 1.0 else common.toDouble() / file.titleTokens.size
-        return trackCoverage >= 0.5 && fileCoverage >= 0.5
+        val strongTitle = score.titleScore >= 0.999 && trackCoverage >= 0.8 && fileCoverage >= 0.8
+        val titleOk = trackCoverage >= 0.5 && fileCoverage >= 0.5
+
+        if (!durationMatches(track.durationSeconds, file.durationSeconds)) {
+            // Duration metadata can disagree (different source/tag). Only reject when
+            // name evidence is weak.
+            return strongTitle && score.artistScore >= FUZZY_ARTIST_HINT
+        }
+        if (score.artistScore >= FUZZY_ARTIST_HINT) return titleOk || strongTitle
+        return titleOk
     }
 
     private fun matchesPrefix(
@@ -298,9 +326,10 @@ object DownloadHistory {
             (titleOnly.isNotBlank() && base.startsWith("$titleOnly ("))
 
     /**
-     * Exact normalized match for files not covered by history/filename equality.
-     * Matches only when normalized title+artist tokens are identical and duration
-     * matches (when duration is available).
+     * Conservative fuzzy pass for files whose names came from a different metadata
+     * fetch than the playlist (extra featured artists, missing "(feat. ...)", channel
+     * name instead of song artist, etc.). Accepts only a unique best candidate with a
+     * clear margin; duration mismatch blocks a candidate when both sides are known.
      */
     private fun matchBySimilarity(
         presentFiles: List<PresentFile>,
@@ -311,22 +340,51 @@ object DownloadHistory {
         val available = presentFiles.filter { it.name !in claimed && modeMatchesFile(mode, it.name) }
         if (tracks.isEmpty() || available.isEmpty()) return emptyList()
 
-        val matches = mutableListOf<Pair<Track, String>>()
-        val taken = mutableSetOf<String>()
+        val proposals = mutableListOf<MatchProposal>()
         tracks.forEach { track ->
             val titleTokens = tokensOf(track.title)
             val artistTokens = tokensOf(track.artist)
+            val artistCompact = compactOf(track.artist)
             if (titleTokens.isEmpty()) return@forEach
-            val candidates =
-                available.filter { file ->
-                    file.name !in taken &&
-                        file.titleTokens == titleTokens &&
-                        file.artistTokens == artistTokens &&
-                        durationMatches(track.durationSeconds, file.durationSeconds)
-                }
-            val file = candidates.singleOrNull() ?: return@forEach
-            taken += file.name
-            matches += track to file.name
+
+            fun scorePool(pool: List<PresentFile>): List<ScoredFile> =
+                pool
+                    .map { file ->
+                        val score =
+                            nameMatchScore(
+                                file.titleTokens,
+                                file.artistTokens,
+                                file.artistCompact,
+                                titleTokens,
+                                artistTokens,
+                                artistCompact,
+                            )
+                        ScoredFile(score.score, score.titleScore, score.artistScore, file)
+                    }.sortedWith(compareByDescending<ScoredFile> { it.score }.thenBy { it.file.name })
+
+            val durationPool = available.filter { durationMatches(track.durationSeconds, it.durationSeconds) }
+            val scored = scorePool(durationPool).ifEmpty { scorePool(available) }
+            val top = scored.firstOrNull() ?: return@forEach
+            val margin = top.score - (scored.getOrNull(1)?.score ?: 0.0)
+            val titleIdentical = top.file.titleTokens == titleTokens
+            if (
+                isConfidentNameMatch(
+                    score = top.score,
+                    titleScore = top.titleScore,
+                    artistScore = top.artistScore,
+                    margin = margin,
+                    trackTitle = track.title,
+                    titleTokensIdentical = titleIdentical,
+                )
+            ) {
+                proposals += MatchProposal(track, top.file.name, top.score)
+            }
+        }
+
+        val taken = mutableSetOf<String>()
+        val matches = mutableListOf<Pair<Track, String>>()
+        proposals.sortedByDescending { it.score }.forEach { proposal ->
+            if (taken.add(proposal.fileName)) matches += proposal.track to proposal.fileName
         }
         return matches
     }
