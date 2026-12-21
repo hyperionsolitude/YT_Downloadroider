@@ -803,11 +803,18 @@ class DownloadService : Service() {
                         ?: return@runCatching null
                 }
 
-            folder.findFile(fileName)?.delete()
-            val document = folder.createFile(mimeType, fileName) ?: return@runCatching null
-            contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
-                temp.inputStream().use { it.copyTo(output) }
-            } ?: return@runCatching null
+            val existing = folder.findFile(fileName)
+            val document = existing ?: folder.createFile(mimeType, fileName) ?: return@runCatching null
+            val written =
+                runCatching {
+                    contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
+                        temp.inputStream().use { it.copyTo(output) }
+                    } ?: error("No output stream")
+                }
+            if (written.isFailure) {
+                if (existing == null) runCatching { document.delete() }
+                throw written.exceptionOrNull() ?: IOException("Failed to write file")
+            }
             val finalName = document.name ?: fileName
 
             // Let MediaStore know about the file so music players and cover views pick it up.
