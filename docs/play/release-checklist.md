@@ -5,8 +5,8 @@
 - Upload key: `~/.android/ytmusicdl-upload.jks`
   (properties: `~/.android/ytmusicdl-keystore.properties`, chmod 600).
   A project-local `keystore.properties` also works and is gitignored.
-- `app/build.gradle.kts` uses that key for `release` when present, and falls
-  back to debug signing for local installs.
+- `app/build.gradle.kts` uses that key for the `play` build type when present,
+  while `release` stays debug-signed for local installs.
 - Keep the keystore and passwords backed up outside the repository. Losing the
   upload key means requesting a key reset from Play (Play App Signing keeps the
   app signing key safe).
@@ -27,7 +27,7 @@
 project falls back to debug signing and only local APK installs work.
 
 - AAB: `app/build/outputs/bundle/play/app-play.aab`
-- Mapping (deobfuscation) file: `app/build/outputs/mapping/release/mapping.txt`
+- Mapping (deobfuscation) file: `app/build/outputs/mapping/play/mapping.txt`
   - Upload it in Play Console or let the Play plugin do it if configured.
   - Keep it for every uploaded version; without it crash reports are unreadable.
 - Verify the AAB signature:
@@ -55,8 +55,12 @@ jarsigner -verify -verbose -certs app/build/outputs/bundle/play/app-play.aab
   - Media read permissions (`READ_MEDIA_AUDIO/VIDEO`) - explain that they are
     only used to detect already-downloaded files for checkmarks.
 - Store listing: `docs/play/store-listing.md`, phone/tablet screenshots,
-  feature graphic 1024x500, app icon 512x512 PNG (export from the adaptive
-  icon).
+  feature graphic 1024x500 and app icon 512x512 PNG (regenerate both with
+  `python3 scripts/render_play_icon.py`).
+  - Generate screenshots on a real device with
+    `scripts/device_smoke_test.sh --capture-listing`; it copies the launch,
+    About, fetched and library shots to `docs/play/screenshots/`. Crop them to
+    at most 2:1 aspect ratio (Play rejects taller phone screenshots).
 - Choose internal testing first, then closed/open testing before production.
 
 ## Policy notes

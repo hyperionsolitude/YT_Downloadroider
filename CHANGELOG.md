@@ -1,0 +1,52 @@
+# Changelog
+
+## 1.9 (versionCode 11)
+
+Download reliability and Google Play readiness.
+
+### Downloads
+
+- Pause/resume/stop hardened: paused tracks keep their progress and partial
+  data, stop clears only incomplete temp files, and retry backoff is now
+  cancellable so pause/stop reacts immediately.
+- Foreground-service timeouts (Android 15+ dataSync limit) pause the queue
+  gracefully instead of crashing; the wake lock is renewed per track.
+- Very large playlists no longer risk the Binder intent limit.
+- Files are only overwritten when they belong to the same track; tracks with
+  identical artist/title get a free `name (1)` name instead of destroying each
+  other.
+- Existing-file detection now works on Android 8/9 too (path column fallback)
+  and only scans the app's media roots.
+
+### UI
+
+- About dialog with version, data-handling summary, rights notice, privacy
+  policy link and open source license notices.
+- Branded splash screen.
+- Back from the saved-playlists page returns to the main page.
+- Download panel scrolls and caps at half the screen height, so controls stay
+  reachable in landscape or with large fonts.
+- All user-facing text moved to `strings.xml` (with plurals), ready for
+  translation.
+- Red-derived Material 3 container colors for chips.
+- Duration formatting supports hours.
+
+### Performance
+
+- OkHttp allows 64 requests per host so chunked parallel downloads are not
+  serialized by the default 5-per-host limit.
+- Download-bar derived state is memoized; post-track media rescans are
+  throttled to once per 5 seconds.
+- R8 no longer keeps every app class; nested license resources are excluded.
+  Release APK ~2.38 MB.
+
+### Google Play
+
+- Upload-key signing (`bundlePlay`) with Play App Signing, privacy policy,
+  data-safety and content-rating notes, permission rationale, store listing
+  draft, 512px icon and 1024x500 feature graphic under `docs/play/`.
+
+## Earlier builds
+
+See the GitHub releases for build-by-build notes:
+https://github.com/hyperionsolitude/YT_Downloadroider/releases

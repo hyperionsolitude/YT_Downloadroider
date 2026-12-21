@@ -34,8 +34,8 @@ android {
         applicationId = "com.ytmusicdl.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.8"
+        versionCode = 11
+        versionName = "1.9"
     }
 
     signingConfigs {
@@ -61,7 +61,7 @@ android {
             )
         }
         if (hasUploadKey) {
-            // Play uploads use the upload key: ./gradlew bundlePlayRelease
+            // Play uploads use the upload key: ./gradlew bundlePlay
             create("play") {
                 initWith(getByName("release"))
                 signingConfig = signingConfigs.getByName("release")

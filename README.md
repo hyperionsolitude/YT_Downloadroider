@@ -143,6 +143,7 @@ app/src/main/java/com/ytmusicdl/app/
 
 - Downloading YouTube content may violate YouTube Terms of Service and/or copyright law; use only for content you have rights to.
 - Age-restricted, members-only, or region-blocked videos may fail without authentication.
-- Some top-level SAF folders (e.g. root of `Download`) may be restricted; pick/create a subfolder.
+- Some top-level SAF folders (e.g. root of `Download`) may be restricted; pick/create a subfolder. If the selected folder cannot be written, the file falls back to `Music/<playlist>` (MediaStore) and a warning is logged.
+- UI text is English-only for now; all strings live in `strings.xml` so translations can be added.
 - Video mode uses progressive streams when available, otherwise adaptive mux; codec/container compatibility depends on Android `MediaMuxer`.
 - NewPipeExtractor is GPLv3; redistribution must comply with GPLv3.

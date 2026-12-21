@@ -10,6 +10,7 @@ Everything needed to publish this app on Google Play, in one place.
 | [permissions-declarations.md](permissions-declarations.md) | Copy-ready permission/foreground-service rationale |
 | [content-rating.md](content-rating.md) | Content rating questionnaire notes |
 | [store-listing.md](store-listing.md) | App name, short/full description, category, tags |
+| [whats-new-1.9.txt](whats-new-1.9.txt) | Release notes for the Play "What's new" field (under 500 chars) |
 | [assets/](assets/) | Play icon (512x512) and feature graphic (1024x500) |
 
 ## Assets
