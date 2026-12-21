@@ -110,6 +110,7 @@
 - 2026-12-21 16:55+03: Improved DownloadHistory similarity fallback to retry full candidate pool when duration-filtered pool has no confident match (`170f7f6`); full gate PASS.
 - 2026-12-21 17:00+03: Investigated pause/resume bug report. Fixed FileDownloader single-download cancellation deleting partial temp (broke pause/resume byte resume); now keeps partial on cancel and relies on service stop-cleanup (`5fe1192`). Fixed MainActivity downloaded-marker refresh to run on pause and finished-count progress (preserve selection, no checking flicker). Full gate PASS. Not pushed (no explicit confirmation).
 - 2026-12-21 17:06+03: Preserved paused item progress on resume (`98f41f4`) and reset paused flag on service destroy + extended duration-match tests (`019d153`). Full gates PASS. Pushed verified commits to origin/main with user confirmation.
+- 2026-12-21 17:20+03: SAF publish now overwrites existing document in place to avoid delete-before-write loss (`482802d`); small test/doc/refactor batches (`4ff535b`, README/tracking). Consolidated download cancellation checks (`ec27a20`). Full gates PASS; pushed verified code commits.
 - Known limitation: if app/process is killed while paused, in-memory DownloadService queue state is lost (temp files remain). User can reselect/restart; consider persisted queue state only if requested.
 
 ## Notes
