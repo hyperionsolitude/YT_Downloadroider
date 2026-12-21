@@ -141,28 +141,30 @@ class MainActivity : ComponentActivity() {
 private fun AppTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val colors =
-        if (dark) {
-            darkColorScheme(
-                primary = Color(0xFFFF8A80),
-                onPrimary = Color(0xFF5F0000),
-                primaryContainer = Color(0xFF93000A),
-                onPrimaryContainer = Color(0xFFFFDAD6),
-                secondary = Color(0xFFFFB4A8),
-                onSecondary = Color(0xFF5F0000),
-                secondaryContainer = Color(0xFF93000A),
-                onSecondaryContainer = Color(0xFFFFDAD6),
-            )
-        } else {
-            lightColorScheme(
-                primary = Color(0xFFC62828),
-                onPrimary = Color.White,
-                primaryContainer = Color(0xFFFFDAD6),
-                onPrimaryContainer = Color(0xFF410002),
-                secondary = Color(0xFFD32F2F),
-                onSecondary = Color.White,
-                secondaryContainer = Color(0xFFFFDAD6),
-                onSecondaryContainer = Color(0xFF410002),
-            )
+        remember(dark) {
+            if (dark) {
+                darkColorScheme(
+                    primary = Color(0xFFFF8A80),
+                    onPrimary = Color(0xFF5F0000),
+                    primaryContainer = Color(0xFF93000A),
+                    onPrimaryContainer = Color(0xFFFFDAD6),
+                    secondary = Color(0xFFFFB4A8),
+                    onSecondary = Color(0xFF5F0000),
+                    secondaryContainer = Color(0xFF93000A),
+                    onSecondaryContainer = Color(0xFFFFDAD6),
+                )
+            } else {
+                lightColorScheme(
+                    primary = Color(0xFFC62828),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFFFFDAD6),
+                    onPrimaryContainer = Color(0xFF410002),
+                    secondary = Color(0xFFD32F2F),
+                    onSecondary = Color.White,
+                    secondaryContainer = Color(0xFFFFDAD6),
+                    onSecondaryContainer = Color(0xFF410002),
+                )
+            }
         }
     MaterialTheme(colorScheme = colors, content = content)
 }

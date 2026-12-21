@@ -309,7 +309,13 @@ class DownloadService : Service() {
     }
 
     private fun pauseQueue() {
-        if (!_state.value.running || _state.value.paused) return
+        if (!_state.value.running) {
+            // Stale notification action: this process was started as a foreground
+            // service, so stop instead of leaving the start request unpromoted.
+            stopSelf()
+            return
+        }
+        if (_state.value.paused) return
         pausedByUser = true
         worker?.cancel()
         runCatching { MusicExtractor.http.dispatcher.cancelAll() }
