@@ -191,10 +191,16 @@ private fun MainScreen(viewModel: MainViewModel) {
         destination = DownloadSettings.displayPath(context, state.downloadFolder)
     }
 
-    // After a run finishes, re-check the folder so finished tracks become "downloaded".
+    // Re-check the folder so finished/paused tracks become "downloaded" in the list.
     var wasRunning by remember { mutableStateOf(false) }
-    LaunchedEffect(download.running) {
-        if (wasRunning && !download.running) viewModel.refreshDownloaded()
+    LaunchedEffect(download.running, download.paused, download.finished) {
+        val ended = wasRunning && !download.running
+        val progressWhileRunning = download.running && download.finished > 0
+        if (ended || download.paused) {
+            viewModel.refreshDownloaded(preserveSelection = true)
+        } else if (progressWhileRunning) {
+            viewModel.refreshDownloaded(preserveSelection = true)
+        }
         wasRunning = download.running
     }
 

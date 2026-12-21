@@ -188,26 +188,34 @@ class MainViewModel(
     }
 
     /** Re-checks the current destination, e.g. after the folder was changed. */
-    fun refreshDownloaded() {
+    fun refreshDownloaded(
+        preserveSelection: Boolean = false,
+        showChecking: Boolean = !preserveSelection,
+    ) {
         val state = _ui.value
         if (state.playlistName == null) return
         viewModelScope.launch {
-            _ui.update { it.copy(checkingDownloads = true) }
+            if (showChecking) _ui.update { it.copy(checkingDownloads = true) }
             val downloaded =
                 withContext(Dispatchers.IO) {
                     runCatching {
                         DownloadHistory.existingVideoIds(getApplication(), state.downloadFolder, state.tracks, state.downloadMode)
                     }.getOrDefault(emptySet())
                 }
-            _ui.update {
-                it.copy(
-                    checkingDownloads = false,
-                    downloaded = downloaded,
-                    selected =
-                        it.tracks
+            _ui.update { current ->
+                val nextSelected =
+                    if (preserveSelection) {
+                        current.selected - downloaded
+                    } else {
+                        current.tracks
                             .filter { track -> track.videoId !in downloaded }
                             .map { track -> track.videoId }
-                            .toSet(),
+                            .toSet()
+                    }
+                current.copy(
+                    checkingDownloads = if (showChecking) false else current.checkingDownloads,
+                    downloaded = downloaded,
+                    selected = nextSelected,
                 )
             }
             persistUiState()

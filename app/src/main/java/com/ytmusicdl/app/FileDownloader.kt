@@ -339,7 +339,7 @@ object FileDownloader {
                 return
             } catch (t: Throwable) {
                 if (t is CancellationException) {
-                    temp.delete()
+                    // Keep partial data: pause/resume can continue, stop cleans via service cleanup.
                     throw t
                 }
                 if (++attempt >= MAX_SINGLE_ATTEMPTS) {
