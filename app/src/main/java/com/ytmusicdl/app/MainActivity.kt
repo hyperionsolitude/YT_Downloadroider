@@ -92,6 +92,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -545,7 +546,12 @@ private fun LinkInputSection(
         label = { Text(stringResource(R.string.label_link)) },
         placeholder = { Text(stringResource(R.string.hint_link)) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardOptions =
+            KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Go,
+                autoCorrectEnabled = false,
+            ),
         keyboardActions =
             KeyboardActions(
                 onGo = {
