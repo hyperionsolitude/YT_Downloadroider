@@ -2,6 +2,7 @@ package com.ytmusicdl.app
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
@@ -18,9 +19,18 @@ import java.util.concurrent.TimeUnit
 object MusicExtractor {
     private const val MAX_PAGES = 60
 
+    // Defaults cap 5 requests per host, which serializes chunked downloads:
+    // 4 range connections per track x parallel tracks all hit googlevideo.
+    private val downloadDispatcher =
+        Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 64
+        }
+
     val http: OkHttpClient =
         OkHttpClient
             .Builder()
+            .dispatcher(downloadDispatcher)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(45, TimeUnit.SECONDS)
