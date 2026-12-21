@@ -85,6 +85,7 @@ GitHub Actions builds a minified release APK (debug-signed for direct install) a
 - **Single video:** saved directly in selected folder.
 - **Rename before download:** edit the playlist/folder name after fetching.
 - **Already-downloaded detection:** mode-aware (audio/video tracked separately) using download history plus exact normalized title/artist/filename matching (duration-checked when available); shows checking status and downloaded count.
+- **Open downloaded tracks:** tap a downloaded track to play it with an installed media player.
 - **Saved playlists:** reopenable library with destination remembered.
 - **Track filter:** quickly narrow long playlists by title or artist.
 - **Theme:** follow the system or force light/dark in the About dialog.

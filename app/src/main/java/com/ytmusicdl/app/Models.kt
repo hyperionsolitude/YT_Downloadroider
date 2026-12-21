@@ -223,6 +223,19 @@ internal fun decodeTracks(raw: String?): List<Track> {
     }.getOrElse { emptyList() }
 }
 
+/**
+ * Rough remaining time for the running queue based on this session's rate.
+ * Null while there is not enough data to estimate.
+ */
+internal fun estimateRemainingMs(
+    elapsedMs: Long,
+    finishedSinceStart: Int,
+    remaining: Int,
+): Long? {
+    if (elapsedMs <= 0L || finishedSinceStart <= 0 || remaining <= 0) return null
+    return elapsedMs / finishedSinceStart * remaining
+}
+
 internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return "0 MB"
     val kb = 1024.0

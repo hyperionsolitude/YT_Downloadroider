@@ -247,6 +247,7 @@ private fun MainScreen(
 
     // Resolved here (not inside the picker callback) so it follows configuration changes.
     val selectedFolderFallback = stringResource(R.string.fallback_selected_folder)
+    val openFailedMessage = stringResource(R.string.open_failed)
 
     val folderLauncher =
         rememberLauncherForActivityResult(
@@ -551,6 +552,18 @@ private fun MainScreen(
                                     download = download,
                                     mode = state.downloadMode,
                                     onToggle = viewModel::toggle,
+                                    onOpen = { track ->
+                                        val opened =
+                                            openDownloadedFile(
+                                                context,
+                                                track,
+                                                state.playlistName,
+                                                state.downloadMode,
+                                            )
+                                        if (!opened) {
+                                            scope.launch { snackbarHostState.showSnackbar(openFailedMessage) }
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -974,6 +987,7 @@ private fun TrackListSection(
     download: DownloadService.UiState,
     mode: DownloadMode,
     onToggle: (String) -> Unit,
+    onOpen: (Track) -> Unit,
 ) {
     var sortMode by remember { mutableStateOf(SortMode.PLAYLIST) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -1038,6 +1052,7 @@ private fun TrackListSection(
                     downloaded = track.videoId in downloaded,
                     progress = download.items[track.videoId]?.takeIf { it.mode == mode },
                     onToggle = { onToggle(track.videoId) },
+                    onOpen = { onOpen(track) },
                 )
             }
         }
@@ -1051,12 +1066,13 @@ private fun TrackRow(
     downloaded: Boolean,
     progress: DownloadService.ItemProgress?,
     onToggle: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(enabled = !downloaded, onClick = onToggle)
+                .clickable { if (downloaded) onOpen() else onToggle() }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1442,6 +1458,37 @@ private fun DownloadRunningControls(
             }
         },
     )
+    if (!download.paused) {
+        val etaMs =
+            estimateRemainingMs(
+                elapsedMs = SystemClock.elapsedRealtime() - download.startedAt,
+                finishedSinceStart = download.finished - download.finishedAtStart,
+                remaining = download.total - download.finished,
+            )
+        if (etaMs != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text =
+                    when {
+                        etaMs < 60_000L -> stringResource(R.string.eta_less_than_minute)
+                        etaMs < 3_600_000L ->
+                            pluralStringResource(
+                                R.plurals.eta_minutes,
+                                (etaMs / 60_000L).toInt(),
+                                (etaMs / 60_000L).toInt(),
+                            )
+                        else ->
+                            stringResource(
+                                R.string.eta_hours,
+                                (etaMs / 3_600_000L).toInt(),
+                                ((etaMs % 3_600_000L) / 60_000L).toInt(),
+                            )
+                    },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onClick = if (download.paused) onResume else onPause, modifier = Modifier.weight(1f)) {
@@ -1455,4 +1502,21 @@ private fun DownloadRunningControls(
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** Opens a published file with the system player; false when it cannot be resolved. */
+private fun openDownloadedFile(
+    context: Context,
+    track: Track,
+    playlistName: String?,
+    mode: DownloadMode,
+): Boolean {
+    val uri = DownloadHistory.resolveFileUri(context, track.videoId, mode, playlistName) ?: return false
+    val mime = context.contentResolver.getType(uri) ?: "*/*"
+    val intent =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    return runCatching { context.startActivity(intent) }.isSuccess
 }

@@ -233,6 +233,15 @@ class ModelsTest {
     }
 
     @Test
+    fun estimateRemainingMs_needsProgress() {
+        assertNull(estimateRemainingMs(0, 1, 9))
+        assertNull(estimateRemainingMs(1000, 0, 9))
+        assertNull(estimateRemainingMs(1000, 1, 0))
+        assertEquals(18_000L, estimateRemainingMs(2_000, 1, 9))
+        assertEquals(4_000L, estimateRemainingMs(4_000, 2, 2))
+    }
+
+    @Test
     fun formatBytes_usesReadableUnits() {
         assertEquals("0 MB", formatBytes(0))
         assertEquals("512 KB", formatBytes(512L * 1024))

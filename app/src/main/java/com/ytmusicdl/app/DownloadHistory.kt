@@ -1,6 +1,8 @@
 package com.ytmusicdl.app
 
+import android.content.ContentUris
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -125,6 +127,53 @@ object DownloadHistory {
             .firstOrNull { (_, entry) -> entry.mode == mode && entry.fileName == fileName }
             ?.key
             ?.let { key -> key.substringBeforeLast(':', key) }
+
+    /**
+     * Content URI of a published file, preferring the current SAF tree and
+     * falling back to MediaStore. Null when the file was moved or deleted.
+     */
+    fun resolveFileUri(
+        context: Context,
+        videoId: String,
+        mode: DownloadMode,
+        playlistName: String?,
+    ): Uri? {
+        val entry = readEntries(context)[keyOf(videoId, mode)] ?: return null
+        val tree = DownloadSettings.treeUri(context)
+        if (tree != null) {
+            val fromTree =
+                runCatching {
+                    val root = DocumentFile.fromTreeUri(context, tree) ?: return@runCatching null
+                    val folderName = DownloadSettings.playlistFolder(playlistName)
+                    val folder =
+                        if (folderName == null) {
+                            root
+                        } else {
+                            root.findFile(folderName)?.takeIf { it.isDirectory } ?: return@runCatching null
+                        }
+                    folder.findFile(entry.fileName)?.uri
+                }.getOrNull()
+            if (fromTree != null) return fromTree
+        }
+
+        val collection =
+            if (mode == DownloadMode.VIDEO) {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            }
+        context.contentResolver
+            .query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                arrayOf(entry.fileName),
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) return ContentUris.withAppendedId(collection, cursor.getLong(0))
+            }
+        return null
+    }
 
     /** Stores many discoveries with one preference commit instead of one write per track. */
     @Synchronized

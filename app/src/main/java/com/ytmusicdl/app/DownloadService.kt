@@ -78,6 +78,9 @@ class DownloadService : Service() {
         val finished: Int = 0,
         val current: String? = null,
         val items: Map<String, ItemProgress> = emptyMap(),
+        /** Session start used for the remaining-time estimate. */
+        val startedAt: Long = 0L,
+        val finishedAtStart: Int = 0,
     )
 
     companion object {
@@ -606,6 +609,8 @@ class DownloadService : Service() {
                 total = tracks.size,
                 finished = finishedCount,
                 items = initialItems,
+                startedAt = android.os.SystemClock.elapsedRealtime(),
+                finishedAtStart = finishedCount,
             )
         persistQueue()
 

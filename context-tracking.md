@@ -128,6 +128,7 @@
 - 2026-12-21 22:40+03: Notification updates throttled to 1/s (was 400ms) to cut SystemUI wake-ups; CHANGELOG/testing docs updated for queue restore. RMX2001 smoke PASS (cold start 579ms).
 - 2026-12-21 22:35+03: Added a launcher shortcut for saved playlists (`open_library` extra -> pager request) and the current track title as the download notification subtext. Device-verified: `dumpsys shortcut` lists the shortcut and it opens the library page; the notification subText showed the active track during a 3-parallel download.
 - 2026-12-21 22:50+03: About dialog content scrolls for landscape/large fonts. Smoke retries `am kill` for up to 30s and reports whether the process was actually killed (RMX2001 still refuses, so the restore assertion remains best-effort there; queue restore is verified separately). Smoke PASS.
+- 2026-12-21 23:00+03: Downloaded tracks can be tapped to open in a media player (SAF or MediaStore URI with read grant; snackbar when unresolvable) and the running panel shows a remaining-time estimate from the current session rate (`estimateRemainingMs` + tests). Device-verified on RMX2001: 14-track parallel download completed, ETA showed "~<1 min left" at 11/14, and tapping a downloaded row opened the system chooser (Music/VLC/YouTube Music).
 - Known limitation: restored queue entries expire after 24h and a user Stop/completion clears them; in-flight chunks still resume from `.parts`/`.single`.
 
 ## Play Readiness To-Do
