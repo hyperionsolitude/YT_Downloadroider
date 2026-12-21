@@ -36,6 +36,7 @@
     <string name="action_recheck">Recheck downloads</string>
     <string name="dialog_rename_title">Playlist name</string>
     <string name="label_folder_name">Name used for the download folder</string>
+    <string name="playlist_by">by %1$s</string>
     <plurals name="playlist_summary_tracks">
         <item quantity="one">%1$d track • %2$d selected</item>
         <item quantity="other">%1$d tracks • %2$d selected</item>

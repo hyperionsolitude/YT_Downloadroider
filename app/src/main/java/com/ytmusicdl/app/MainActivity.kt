@@ -482,6 +482,17 @@ private fun MainScreen(
                                             )
                                         }
                                     }
+                                    state.playlistOwner
+                                        ?.takeIf { it != state.playlistName }
+                                        ?.let { owner ->
+                                            Text(
+                                                text = stringResource(R.string.playlist_by, owner),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     val selectedDuration =
                                         state.tracks
                                             .asSequence()

@@ -20,6 +20,18 @@ class DownloadHistoryMatchTest {
     ) = DownloadHistory.nameMatchScore(fileArtist, fileTitle, trackArtist, trackTitle)
 
     @Test
+    fun isConfidentNameMatch_rejectsWeakTitleEvenWithArtist() {
+        assertFalse(DownloadHistory.isConfidentNameMatch(0.9, 0.8, 1.0, 0.5, "Song"))
+    }
+
+    @Test
+    fun nameMatchScore_emptyTokensStayZero() {
+        val result = score("", "", "", "")
+        assertEquals(0.0, result.titleScore, 0.0001)
+        assertEquals(0.0, result.artistScore, 0.0001)
+    }
+
+    @Test
     fun isConfidentNameMatch_rejectsSmallMargin() {
         assertFalse(
             DownloadHistory.isConfidentNameMatch(
