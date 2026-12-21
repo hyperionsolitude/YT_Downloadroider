@@ -1,9 +1,25 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jlleitschuh.gradle.ktlint")
     id("dev.detekt")
 }
+
+// Upload/release key lives outside the repo. Either a project-local
+// keystore.properties (gitignored) or ~/.android/ytmusicdl-keystore.properties.
+val keystorePropertiesFile =
+    sequenceOf(
+        rootProject.file("keystore.properties"),
+        File(System.getProperty("user.home"), ".android/ytmusicdl-keystore.properties"),
+    ).firstOrNull { it.isFile }
+val keystoreProperties =
+    Properties().apply {
+        keystorePropertiesFile?.inputStream()?.use { load(it) }
+    }
+val uploadKeyFile = keystoreProperties.getProperty("storeFile")?.let { File(it) }
+val hasUploadKey = uploadKeyFile?.isFile == true
 
 android {
     namespace = "com.ytmusicdl.app"
@@ -22,12 +38,24 @@ android {
         versionName = "1.8"
     }
 
+    signingConfigs {
+        if (hasUploadKey) {
+            create("release") {
+                storeFile = uploadKeyFile
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Use debug signing for easy install (project distributes APK directly).
-            signingConfig = signingConfigs.getByName("debug")
+            // Prefer the upload key when available; fall back to debug signing so
+            // the APK still installs directly for local testing.
+            signingConfig = if (hasUploadKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -11,3 +11,9 @@ captures/
 
 # Kotlin compiler cache
 .kotlin/
+
+# Signing material (never commit)
+keystore.properties
+*.jks
+*.keystore
+!debug.keystore
