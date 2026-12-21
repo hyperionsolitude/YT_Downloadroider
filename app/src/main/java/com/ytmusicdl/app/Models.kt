@@ -145,6 +145,16 @@ internal fun mediaCodecFlags(sampleFlags: Int): Int {
     return flags
 }
 
+/** True when every selectable (not downloaded) track is selected. */
+internal fun allSelectableSelected(
+    tracks: List<Track>,
+    selected: Set<String>,
+    downloaded: Set<String>,
+): Boolean {
+    val selectable = tracks.filter { it.videoId !in downloaded }
+    return selectable.isNotEmpty() && selectable.all { it.videoId in selected }
+}
+
 /** Tracks whose title or artist contains [query] (case-insensitive). */
 internal fun filterTracks(
     tracks: List<Track>,

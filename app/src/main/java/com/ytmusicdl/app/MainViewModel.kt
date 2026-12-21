@@ -280,14 +280,14 @@ class MainViewModel(
         persistUiState()
     }
 
-    fun selectAll(select: Boolean) {
+    /** Selects or deselects [ids]; downloaded tracks are never selected. */
+    fun selectTracks(
+        ids: Set<String>,
+        select: Boolean,
+    ) {
         _ui.update { state ->
-            val selectable =
-                state.tracks
-                    .filter { it.videoId !in state.downloaded }
-                    .map { it.videoId }
-                    .toSet()
-            state.copy(selected = if (select) selectable else emptySet())
+            val targets = ids - state.downloaded
+            state.copy(selected = if (select) state.selected + targets else state.selected - targets)
         }
         persistUiState()
     }

@@ -170,6 +170,20 @@ class ModelsTest {
     }
 
     @Test
+    fun allSelectableSelected_ignoresDownloadedTracks() {
+        val tracks =
+            listOf(
+                Track("a", "u", "A", "x", 1, null),
+                Track("b", "u", "B", "x", 1, null),
+            )
+        assertFalse(allSelectableSelected(tracks, emptySet(), emptySet()))
+        assertTrue(allSelectableSelected(tracks, setOf("a", "b"), emptySet()))
+        assertFalse(allSelectableSelected(tracks, setOf("a"), emptySet()))
+        assertTrue(allSelectableSelected(tracks, setOf("a"), setOf("b")))
+        assertFalse(allSelectableSelected(tracks, emptySet(), setOf("a", "b")))
+    }
+
+    @Test
     fun filterTracks_matchesTitleOrArtist() {
         val tracks =
             listOf(

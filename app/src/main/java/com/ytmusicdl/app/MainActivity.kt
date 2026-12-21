@@ -223,6 +223,9 @@ private fun MainScreen(
     var showRename by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf("") }
     var showAbout by remember { mutableStateOf(false) }
+    var filterQuery by remember { mutableStateOf("") }
+    val visibleTracks = remember(state.tracks, filterQuery) { filterTracks(state.tracks, filterQuery) }
+    LaunchedEffect(state.tracks) { filterQuery = "" }
 
     // Resolved here (not inside the picker callback) so it follows configuration changes.
     val selectedFolderFallback = stringResource(R.string.fallback_selected_folder)
@@ -487,14 +490,16 @@ private fun MainScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                val selectable = state.tracks.count { it.videoId !in state.downloaded }
+                                val allSelected =
+                                    allSelectableSelected(visibleTracks, state.selected, state.downloaded)
                                 TextButton(onClick = {
-                                    viewModel.selectAll(
-                                        state.selected.size != selectable || selectable == 0,
+                                    viewModel.selectTracks(
+                                        visibleTracks.map { it.videoId }.toSet(),
+                                        !allSelected,
                                     )
                                 }) {
                                     Text(
-                                        if (state.selected.size == selectable && selectable > 0) {
+                                        if (allSelected) {
                                             stringResource(R.string.action_clear)
                                         } else {
                                             stringResource(R.string.action_select_all)
@@ -517,7 +522,10 @@ private fun MainScreen(
                                 )
                             } else {
                                 TrackListSection(
-                                    tracks = state.tracks,
+                                    tracks = visibleTracks,
+                                    query = filterQuery,
+                                    onQueryChange = { filterQuery = it },
+                                    showFilter = state.tracks.size > 8,
                                     selected = state.selected,
                                     downloaded = state.downloaded,
                                     download = download,
@@ -937,25 +945,25 @@ private fun DestinationRow(
 @Composable
 private fun TrackListSection(
     tracks: List<Track>,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    showFilter: Boolean,
     selected: Set<String>,
     downloaded: Set<String>,
     download: DownloadService.UiState,
     mode: DownloadMode,
     onToggle: (String) -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
-    LaunchedEffect(tracks) { query = "" }
-    val visibleTracks = remember(tracks, query) { filterTracks(tracks, query) }
     Column(modifier = Modifier.fillMaxSize()) {
-        if (tracks.size > 8) {
+        if (showFilter) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQueryChange,
                 placeholder = { Text(stringResource(R.string.hint_filter_tracks)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(onClick = { onQueryChange("") }) {
                             Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
                         }
                     }
@@ -968,7 +976,7 @@ private fun TrackListSection(
             )
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-            items(visibleTracks, key = { it.videoId }) { track ->
+            items(tracks, key = { it.videoId }) { track ->
                 TrackRow(
                     track = track,
                     selected = track.videoId in selected,
