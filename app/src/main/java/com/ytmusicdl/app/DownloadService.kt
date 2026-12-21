@@ -437,7 +437,12 @@ class DownloadService : Service() {
                 track.videoId to
                     ItemProgress(
                         status = status,
-                        progress = if (status == Status.DONE) 1f else 0f,
+                        progress =
+                            when {
+                                status == Status.DONE -> 1f
+                                resume && prev?.status == Status.PAUSED -> prev.progress
+                                else -> 0f
+                            },
                         message = prev?.message?.takeIf { status == Status.UNAVAILABLE || status == Status.CANCELED },
                         mode = mode,
                     )
