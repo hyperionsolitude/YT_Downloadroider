@@ -6,20 +6,26 @@ set -euo pipefail
 # temp-file cleanup on stop, saved-playlists screen, and fatal-logcat check.
 #
 # Usage:
-#   scripts/device_smoke_test.sh [--serial <adb-serial>] [--url <youtube-url>]
+#   scripts/device_smoke_test.sh [--serial <adb-serial>] [--url <youtube-url>] [--capture-listing]
+#
+# --capture-listing copies launch/About/fetched/library screenshots to
+# docs/play/screenshots/ (for the Play listing) before cleaning artifacts.
 #
 # Requires: adb, python3, a connected device/emulator with USB debugging.
 
 SERIAL=""
 TEST_URL="https://www.youtube.com/watch?v=jNQXAC9IVRw" # "Me at the zoo" (short, stable)
+CAPTURE_LISTING=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --serial) SERIAL="${2:-}"; shift 2 ;;
     --url) TEST_URL="${2:-}"; shift 2 ;;
+    --capture-listing) CAPTURE_LISTING=1; shift ;;
     -h|--help) sed -n '1,40p' "$0"; exit 0 ;;
     *) echo "Unknown arg: $1" >&2; exit 2 ;;
   esac
 done
+LISTING_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docs/play/screenshots"
 
 PKG="com.ytmusicdl.app"
 ACTIVITY="com.ytmusicdl.app/.MainActivity"
@@ -77,6 +83,14 @@ cleanup() {
   log "device sleep requested"
   # Keep artifacts on failure for debugging; clean on success.
   if [[ "$status" == "0" && -d "${ARTDIR:-}" ]]; then
+    if [[ "$CAPTURE_LISTING" == "1" ]]; then
+      mkdir -p "$LISTING_DIR"
+      local f
+      for f in "$ARTDIR"/*-launch.png "$ARTDIR"/*-about.png "$ARTDIR"/*-fetched.png "$ARTDIR"/*-saved-playlists.png; do
+        [[ -f "$f" ]] && cp "$f" "$LISTING_DIR/"
+      done
+      log "copied listing screenshots to $LISTING_DIR"
+    fi
     rm -rf "$ARTDIR" >/dev/null 2>&1 || true
     log "cleaned local smoke artifacts"
   elif [[ -d "${ARTDIR:-}" ]]; then
@@ -402,12 +416,13 @@ run_with_timeout() {
   local secs="$1"; shift
   "$@" &
   local cmd_pid=$!
+  # Redirect the watcher so it does not hold the command-substitution pipe open.
   (
     sleep "$secs"
     kill "$cmd_pid" 2>/dev/null || true
     sleep 2
     kill -9 "$cmd_pid" 2>/dev/null || true
-  ) &
+  ) >/dev/null 2>&1 &
   local watcher=$!
   local rc=0
   wait "$cmd_pid" 2>/dev/null || rc=$?
@@ -458,7 +473,8 @@ apk_is_current() {
 import os, sys
 apk = sys.argv[1]
 apk_m = os.path.getmtime(apk)
-roots = ["app/src", "app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts",
+# Test-only sources do not change the APK; ignore them to avoid pointless rebuilds.
+roots = ["app/src/main", "app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts",
          "gradle.properties", "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.properties", "build_apk.sh"]
 for root in roots:
     if not os.path.exists(root):
@@ -518,6 +534,12 @@ if tap_content_desc "About and privacy"; then
   assert_text "About YT Music DL" 10
   assert_text "Privacy policy" 10
   screenshot "about"
+  if try_tap_text "Open source licenses"; then
+    assert_text "GPLv3" 10
+    screenshot "licenses"
+    try_tap_text "Close" || true
+    sleep 1
+  fi
   try_tap_text "Close" || ash "input keyevent 4" >/dev/null 2>&1 || true
   sleep 1
 else
@@ -531,7 +553,7 @@ ash "am force-stop $PKG" >/dev/null 2>&1 || true
 wake_device
 ash "am start -n $ACTIVITY -e playlist '$TEST_URL'" >/dev/null 2>&1 || fail "failed to launch with playlist extra"
 assert_text "Me at the zoo" 45
-assert_text "Download 1 track(s)" 20
+assert_text "Download 1 track" 20
 assert_text "Simultaneous downloads" 10
 screenshot "fetched"
 
@@ -541,14 +563,14 @@ sleep 1
 assert_text "Quality (progressive video+audio)" 10
 tap_text "360p"
 sleep 1
-assert_text "Download 1 track(s)" 10
+assert_text "Download 1 track" 10
 screenshot "video-mode"
 
 # --- start download, pause, resume, stop ---
-if has_text "Download 0 track(s)"; then
+if has_text "Download 0 tracks"; then
   fail "Track already marked downloaded before smoke download (stale test artifact?)"
 fi
-tap_text "Download 1 track(s)"
+tap_text "Download 1 track"
 if wait_for_text "Pause" 20; then
   screenshot "downloading"
   # Pause/resume/stop are timing-sensitive on fast networks; treat as best-effort but verify what we can.
@@ -599,6 +621,13 @@ if tap_content_desc "Saved playlists"; then
   sleep 2
   assert_text "Saved playlists" 10
   screenshot "saved-playlists"
+  if tap_content_desc "Remove"; then
+    sleep 1
+    assert_text "Delete saved playlist?" 10
+    screenshot "delete-confirm"
+    try_tap_text "Cancel" || true
+    sleep 1
+  fi
   # Back must return to the main page instead of leaving the app.
   ash "input keyevent 4" >/dev/null 2>&1 || true
   sleep 1
