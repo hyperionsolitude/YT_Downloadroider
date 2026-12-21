@@ -2,6 +2,8 @@
 
 Android app for downloading **audio or video** from YouTube / YouTube Music links, with metadata, parallel downloads, resume, and playlist management.
 
+<img src="docs/play/screenshots/fetched.png" alt="Main screen" width="320" />
+
 > Personal-use tool. Only download content you have rights to. See [Limitations](#limitations--notes).
 
 ## Quick Start (Build APK)
