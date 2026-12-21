@@ -68,6 +68,13 @@ class ModelsTest {
     }
 
     @Test
+    fun canonicalName_handlesEmptyAndPunctuation() {
+        assertEquals("", canonicalName(""))
+        assertEquals("ac/dc", canonicalName("AC/DC"))
+        assertEquals("don't stop", canonicalName("Don't Stop"))
+    }
+
+    @Test
     fun videoIdFromUrl_extractsFromCommonUrlForms() {
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         assertEquals("dQw4w9WgXcQ", videoIdFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc"))
@@ -87,6 +94,7 @@ class ModelsTest {
         assertTrue(looksLikeYouTubeUrl("https://music.youtube.com/playlist?list=PLx"))
         assertTrue(looksLikeYouTubeUrl("https://youtu.be/abc"))
         assertTrue(looksLikeYouTubeUrl("https://m.youtube.com/shorts/abc"))
+        assertTrue(looksLikeYouTubeUrl("https://WWW.YOUTUBE.COM/watch?v=abc"))
         assertFalse(looksLikeYouTubeUrl("https://example.com/watch?v=abc"))
         assertFalse(looksLikeYouTubeUrl("https://notyoutube.com/watch?v=abc"))
         assertFalse(looksLikeYouTubeUrl("file://youtube.com/watch?v=abc"))
