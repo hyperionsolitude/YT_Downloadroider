@@ -612,11 +612,17 @@ object DownloadHistory {
                 // RELATIVE_PATH only exists on Android 10+; older versions filter by path.
                 @Suppress("DEPRECATION")
                 val dir = File(Environment.getExternalStoragePublicDirectory(root), folder.orEmpty())
+                // Escape LIKE wildcards so "My_Playlist" cannot match "MyXPlaylist".
+                val prefix =
+                    "${dir.absolutePath}/"
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_")
                 resolver.query(
                     MediaStore.Files.getContentUri("external"),
                     projection,
-                    "${MediaStore.MediaColumns.DATA} LIKE ?",
-                    arrayOf("${dir.absolutePath}/%"),
+                    "${MediaStore.MediaColumns.DATA} LIKE ? ESCAPE '\\'",
+                    arrayOf("$prefix%"),
                     null,
                 )
             }
