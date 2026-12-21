@@ -267,6 +267,10 @@ class DownloadService : Service() {
         val videoQuality = intent.getStringExtra(EXTRA_VIDEO_QUALITY) ?: if (resume) lastVideoQuality else null
 
         activeTracks = tracks
+        lastTracks = tracks
+        lastPlaylistName = playlistName
+        lastMode = mode
+        lastVideoQuality = videoQuality
         pausedByUser = false
         stoppedByUser = false
         if (!resume) {
