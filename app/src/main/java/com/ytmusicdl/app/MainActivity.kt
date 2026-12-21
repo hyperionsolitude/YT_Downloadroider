@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -159,6 +160,12 @@ private fun MainScreen(viewModel: MainViewModel) {
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { 2 })
     val context = LocalContext.current
+
+    // Back from the saved-playlists page returns to the main page instead of
+    // leaving the app.
+    BackHandler(enabled = pagerState.currentPage != 0) {
+        scope.launch { pagerState.animateScrollToPage(0) }
+    }
 
     var destination by remember {
         mutableStateOf(DownloadSettings.displayPath(context, state.downloadFolder))

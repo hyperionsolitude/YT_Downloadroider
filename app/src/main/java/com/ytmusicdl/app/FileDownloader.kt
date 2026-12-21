@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
@@ -170,7 +171,7 @@ object FileDownloader {
     }
 
     @Suppress("NestedBlockDepth", "ThrowsCount")
-    private fun downloadChunk(
+    private suspend fun downloadChunk(
         url: String,
         partFile: File,
         chunk: Chunk,
@@ -232,13 +233,13 @@ object FileDownloader {
                 // Undo the progress reported by the failed attempt so it is not double counted.
                 if (chunkWritten > 0) onBytes(-chunkWritten)
                 if (++attempt >= MAX_CHUNK_ATTEMPTS) throw t
-                Thread.sleep(500L * attempt)
+                delay(500L * attempt)
             }
         }
     }
 
     @Suppress("NestedBlockDepth", "ThrowsCount")
-    private fun downloadSingle(
+    private suspend fun downloadSingle(
         url: String,
         destination: File,
         expectedTotal: Long,
@@ -347,7 +348,7 @@ object FileDownloader {
                     throw t
                 }
                 Log.w(TAG, "Single download attempt $attempt failed at ${temp.length()} bytes, retrying", t)
-                Thread.sleep(750L * attempt)
+                delay(750L * attempt)
             }
         }
     }
