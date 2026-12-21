@@ -54,6 +54,7 @@ class MainViewModel(
     private val uiCacheFile: File = File(application.cacheDir, "ui_state.json")
     private var persistJob: Job? = null
     private var fetchJob: Job? = null
+    private var refreshSeq: Long = 0L
     private var taskId: Int = 0
     private var restored = false
 
@@ -194,6 +195,7 @@ class MainViewModel(
     ) {
         val state = _ui.value
         if (state.playlistName == null) return
+        val seq = ++refreshSeq
         viewModelScope.launch {
             if (showChecking) _ui.update { it.copy(checkingDownloads = true) }
             val downloaded =
@@ -202,6 +204,10 @@ class MainViewModel(
                         DownloadHistory.existingVideoIds(getApplication(), state.downloadFolder, state.tracks, state.downloadMode)
                     }.getOrDefault(emptySet())
                 }
+            if (seq != refreshSeq) {
+                if (showChecking) _ui.update { it.copy(checkingDownloads = false) }
+                return@launch
+            }
             _ui.update { current ->
                 val nextSelected =
                     if (preserveSelection) {
