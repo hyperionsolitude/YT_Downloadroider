@@ -41,17 +41,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -954,29 +958,63 @@ private fun TrackListSection(
     mode: DownloadMode,
     onToggle: (String) -> Unit,
 ) {
+    var sortMode by remember { mutableStateOf(SortMode.PLAYLIST) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    val sortedTracks = remember(tracks, sortMode) { sortTracks(tracks, sortMode) }
     Column(modifier = Modifier.fillMaxSize()) {
         if (showFilter) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.hint_filter_tracks)) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text(stringResource(R.string.hint_filter_tracks)) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Box {
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(Icons.Default.List, contentDescription = stringResource(R.string.action_sort))
+                    }
+                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                        SortMode.entries.forEach { sort ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            when (sort) {
+                                                SortMode.PLAYLIST -> R.string.sort_playlist
+                                                SortMode.TITLE -> R.string.sort_title
+                                                SortMode.DURATION -> R.string.sort_duration
+                                            },
+                                        ),
+                                    )
+                                },
+                                onClick = {
+                                    sortMode = sort
+                                    showSortMenu = false
+                                },
+                                trailingIcon = {
+                                    if (sortMode == sort) Icon(Icons.Default.Check, contentDescription = null)
+                                },
+                            )
                         }
                     }
-                },
-                singleLine = true,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+                }
+            }
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-            items(tracks, key = { it.videoId }) { track ->
+            items(sortedTracks, key = { it.videoId }) { track ->
                 TrackRow(
                     track = track,
                     selected = track.videoId in selected,

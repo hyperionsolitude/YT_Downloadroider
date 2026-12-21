@@ -27,6 +27,20 @@ data class PlaylistResult(
 
 enum class DownloadMode { AUDIO, VIDEO }
 
+/** Order of the track list; [PLAYLIST] keeps the source order. */
+enum class SortMode { PLAYLIST, TITLE, DURATION }
+
+internal fun sortTracks(
+    tracks: List<Track>,
+    mode: SortMode,
+): List<Track> =
+    when (mode) {
+        SortMode.PLAYLIST -> tracks
+        SortMode.TITLE -> tracks.sortedBy { it.title.lowercase(Locale.US) }
+        // Unknown durations go last.
+        SortMode.DURATION -> tracks.sortedBy { if (it.durationSeconds > 0) it.durationSeconds else Long.MAX_VALUE }
+    }
+
 /** User-selected UI theme; [SYSTEM] follows the device setting. */
 enum class ThemeMode {
     SYSTEM,

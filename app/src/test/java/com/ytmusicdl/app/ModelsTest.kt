@@ -170,6 +170,17 @@ class ModelsTest {
     }
 
     @Test
+    fun sortTracks_ordersByMode() {
+        val a = Track("a", "u", "Beta", "x", 300, null)
+        val b = Track("b", "u", "alpha", "x", 100, null)
+        val c = Track("c", "u", "Gamma", "x", 0, null)
+        val tracks = listOf(a, b, c)
+        assertEquals(tracks, sortTracks(tracks, SortMode.PLAYLIST))
+        assertEquals(listOf(b, a, c), sortTracks(tracks, SortMode.TITLE))
+        assertEquals(listOf(b, a, c), sortTracks(tracks, SortMode.DURATION))
+    }
+
+    @Test
     fun allSelectableSelected_ignoresDownloadedTracks() {
         val tracks =
             listOf(

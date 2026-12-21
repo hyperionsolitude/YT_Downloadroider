@@ -47,6 +47,10 @@
     <string name="label_save_to">Save to</string>
     <string name="unknown_artist">Unknown artist</string>
     <string name="hint_filter_tracks">Filter tracks by title or artist</string>
+    <string name="action_sort">Sort tracks</string>
+    <string name="sort_playlist">Playlist order</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_duration">Duration</string>
     <string name="track_artist_duration">%1$s • %2$s</string>
     <string name="destination_with_space">%1$s • %2$s free of %3$s</string>
     <string name="error_no_tracks">No playable tracks found</string>
