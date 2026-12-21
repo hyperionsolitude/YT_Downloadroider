@@ -54,7 +54,7 @@ GitHub Actions builds a minified release APK (debug-signed for direct install) a
 ### Reliability & speed
 - **Parallel track downloads:** configurable (default 3, up to device CPU core limit).
 - **Chunked range downloads:** 4 HTTP range connections per stream when supported.
-- **Pause/Resume/Stop controls:** pause keeps partial temp files for resume; stop cancels and clears incomplete temp files (completed downloads stay).
+- **Pause/Resume/Stop controls:** pause keeps partial temp files for resume (chunk `.parts` and single-stream `.single`); stop cancels and clears incomplete temp files (completed downloads stay).
 - **Resume:** interrupted chunked downloads resume from `.parts`; single-stream downloads retry with `Range` when possible.
 - **Retries:** transient download failures are retried; unavailable/UNPLAYABLE tracks are marked unavailable and skipped.
 - **Retry failed/stopped:** retry only failed or stopped tracks without re-downloading completed ones.
