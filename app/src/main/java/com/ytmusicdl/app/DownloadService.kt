@@ -1254,6 +1254,7 @@ class DownloadService : Service() {
                 .setSmallIcon(R.drawable.ic_download)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
+                .setSubText(_state.value.current?.takeIf { it.isNotBlank() })
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)

@@ -54,6 +54,15 @@ class MainViewModel(
 
     val download: StateFlow<DownloadService.UiState> = DownloadService.state
 
+    private val _openLibraryRequests = MutableStateFlow(0)
+
+    /** Increments when a shortcut asks to show the saved playlists page. */
+    val openLibraryRequests: StateFlow<Int> = _openLibraryRequests.asStateFlow()
+
+    fun requestOpenLibrary() {
+        _openLibraryRequests.update { it + 1 }
+    }
+
     private val uiCacheFile: File = File(application.cacheDir, "ui_state.json")
     private var persistJob: Job? = null
     private var fetchJob: Job? = null

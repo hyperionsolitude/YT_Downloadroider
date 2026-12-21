@@ -144,6 +144,14 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        // Manifest shortcuts deliver the extra as a String; adb can send either.
+        val openLibrary =
+            intent.getBooleanExtra("open_library", false) ||
+                intent.getStringExtra("open_library")?.toBoolean() == true
+        if (openLibrary) {
+            viewModel.requestOpenLibrary()
+            return
+        }
         val url =
             intent.getStringExtra("playlist")?.takeIf { looksLikeYouTubeUrl(it) }
                 ?: intent.dataString?.takeIf { looksLikeYouTubeUrl(it) }
@@ -216,6 +224,12 @@ private fun MainScreen(
     // leaving the app.
     BackHandler(enabled = pagerState.currentPage != 0) {
         scope.launch { pagerState.animateScrollToPage(0) }
+    }
+
+    // Launcher shortcut opens the saved playlists directly.
+    val openLibrary by viewModel.openLibraryRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(openLibrary) {
+        if (openLibrary > 0) pagerState.animateScrollToPage(1)
     }
 
     var destination by remember {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_library_music"
+        android:shortcutId="saved_playlists"
+        android:shortcutLongLabel="@string/action_saved_playlists"
+        android:shortcutShortLabel="@string/action_saved_playlists">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetClass="com.ytmusicdl.app.MainActivity"
+            android:targetPackage="com.ytmusicdl.app">
+            <extra
+                android:name="open_library"
+                android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>
