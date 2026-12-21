@@ -31,7 +31,9 @@ Download reliability and Google Play readiness.
 - Track filter for large playlists (title or artist); select all/clear
   follows the filtered list.
 - Tap a downloaded track to open it in your media player; the running panel
-  shows an estimated time remaining.
+  shows download speed and an estimated time remaining.
+- Playlist owner is shown under the playlist name; a refresh action re-checks
+  downloaded files on demand.
 - Theme selector (system/light/dark) in the About dialog.
 - Wi-Fi-only downloads option: the queue waits on metered networks.
 - All user-facing text moved to `strings.xml` (with plurals), ready for
