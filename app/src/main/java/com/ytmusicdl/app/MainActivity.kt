@@ -1,6 +1,7 @@
 package com.ytmusicdl.app
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -164,6 +166,7 @@ private fun MainScreen(viewModel: MainViewModel) {
     }
     var showRename by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf("") }
+    var showAbout by remember { mutableStateOf(false) }
 
     val folderLauncher =
         rememberLauncherForActivityResult(
@@ -256,6 +259,9 @@ private fun MainScreen(viewModel: MainViewModel) {
                             Icon(painterResource(R.drawable.ic_library_music), contentDescription = "Saved playlists")
                         }
                     }
+                    IconButton(onClick = { showAbout = true }) {
+                        Icon(Icons.Default.Info, contentDescription = "About and privacy")
+                    }
                 },
                 colors =
                     TopAppBarDefaults.topAppBarColors(
@@ -311,6 +317,12 @@ private fun MainScreen(viewModel: MainViewModel) {
             }
         },
     ) { innerPadding ->
+        if (showAbout) {
+            AboutDialog(
+                context = context,
+                onDismiss = { showAbout = false },
+            )
+        }
         HorizontalPager(
             state = pagerState,
             modifier =
@@ -517,6 +529,58 @@ private fun MainScreen(viewModel: MainViewModel) {
             }
         }
     }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun AboutDialog(
+    context: Context,
+    onDismiss: () -> Unit,
+) {
+    val version =
+        remember(context) {
+            runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull().orEmpty()
+        }
+    val policyUrl =
+        "https://github.com/hyperionsolitude/YT_Downloadroider/blob/main/docs/play/privacy-policy.md"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("About YT Music DL") },
+        text = {
+            Column {
+                Text("Version ${version.ifBlank { "unknown" }}")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Downloads YouTube / YouTube Music links to your device. " +
+                        "No ads, no account, no tracking.",
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Your playlists, settings and download history stay on this device. " +
+                        "The app only contacts YouTube/Google servers to fetch the content you request.",
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Only download content you have the right to download.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, policyUrl.toUri()))
+                    }
+                },
+            ) { Text("Privacy policy") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @Composable
