@@ -123,4 +123,36 @@ class DownloadHistoryMatchTest {
             )
         assertFalse(accepted)
     }
+
+    @Test
+    fun titleOnlyException_requiresIdenticalTitleTokens() {
+        // "Fear" is contained by "NO FEAR" (titleScore 1.0) but tokens differ;
+        // must not be accepted as a title-only channel-name match.
+        val accepted =
+            DownloadHistory.isConfidentNameMatch(
+                score = 0.7,
+                titleScore = 1.0,
+                artistScore = 0.0,
+                margin = 0.4,
+                trackTitle = "Fear",
+                titleTokensIdentical = false,
+            )
+        assertFalse(accepted)
+    }
+
+    @Test
+    fun durationTolerance_allowsSmallMetadataDrift() {
+        // Old tolerance (max 4s / 8%) rejected 30s vs 36s (diff 6s).
+        assertTrue(DownloadHistory.durationMatches(30L, 36L))
+        // ~12% drift is allowed; larger drift is not.
+        assertTrue(DownloadHistory.durationMatches(200L, 224L))
+        assertFalse(DownloadHistory.durationMatches(200L, 230L))
+    }
+
+    @Test
+    fun durationTolerance_acceptsMissingDuration() {
+        assertTrue(DownloadHistory.durationMatches(null, 180L))
+        assertTrue(DownloadHistory.durationMatches(180L, null))
+        assertTrue(DownloadHistory.durationMatches(null, null))
+    }
 }

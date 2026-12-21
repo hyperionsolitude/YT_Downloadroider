@@ -275,7 +275,7 @@ object DownloadHistory {
         return pick(durationOk) ?: pick(candidates)
     }
 
-    private fun durationMatches(
+    internal fun durationMatches(
         trackSeconds: Long?,
         fileSeconds: Long?,
     ): Boolean {
