@@ -561,6 +561,13 @@ if tap_content_desc "About and privacy"; then
   sleep 1
   assert_text "About YT Music DL" 10
   assert_text "Privacy policy" 10
+  assert_text "Theme" 10
+  # Force light, then go back to following the system theme.
+  try_tap_text "Light" || true
+  sleep 1
+  assert_text "About YT Music DL" 10
+  try_tap_text "System" || true
+  sleep 1
   screenshot "about"
   if try_tap_text "Open source licenses"; then
     assert_text "GPLv3" 10
