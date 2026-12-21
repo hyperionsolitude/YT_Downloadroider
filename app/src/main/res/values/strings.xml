@@ -46,6 +46,7 @@
     <string name="save_to_prefix">Save to: %1$s</string>
     <string name="label_save_to">Save to</string>
     <string name="unknown_artist">Unknown artist</string>
+    <string name="hint_filter_tracks">Filter tracks by title or artist</string>
     <string name="track_artist_duration">%1$s • %2$s</string>
     <string name="destination_with_space">%1$s • %2$s free of %3$s</string>
     <string name="error_no_tracks">No playable tracks found</string>

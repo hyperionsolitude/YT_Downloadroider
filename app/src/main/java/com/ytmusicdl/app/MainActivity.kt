@@ -489,18 +489,15 @@ private fun MainScreen(viewModel: MainViewModel) {
                                             .align(Alignment.TopCenter)
                                             .padding(horizontal = 24.dp, vertical = 32.dp),
                                 )
-                            }
-
-                            LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-                                items(state.tracks, key = { it.videoId }) { track ->
-                                    TrackRow(
-                                        track = track,
-                                        selected = track.videoId in state.selected,
-                                        downloaded = track.videoId in state.downloaded,
-                                        progress = download.items[track.videoId]?.takeIf { it.mode == state.downloadMode },
-                                        onToggle = { viewModel.toggle(track.videoId) },
-                                    )
-                                }
+                            } else {
+                                TrackListSection(
+                                    tracks = state.tracks,
+                                    selected = state.selected,
+                                    downloaded = state.downloaded,
+                                    download = download,
+                                    mode = state.downloadMode,
+                                    onToggle = viewModel::toggle,
+                                )
                             }
                         }
 
@@ -886,6 +883,53 @@ private fun DestinationRow(
         TextButton(onClick = onPick) { Text(stringResource(R.string.action_change)) }
         if (custom) {
             TextButton(onClick = onReset) { Text(stringResource(R.string.action_reset)) }
+        }
+    }
+}
+
+@Composable
+private fun TrackListSection(
+    tracks: List<Track>,
+    selected: Set<String>,
+    downloaded: Set<String>,
+    download: DownloadService.UiState,
+    mode: DownloadMode,
+    onToggle: (String) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(tracks) { query = "" }
+    val visibleTracks = remember(tracks, query) { filterTracks(tracks, query) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (tracks.size > 8) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text(stringResource(R.string.hint_filter_tracks)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+            items(visibleTracks, key = { it.videoId }) { track ->
+                TrackRow(
+                    track = track,
+                    selected = track.videoId in selected,
+                    downloaded = track.videoId in downloaded,
+                    progress = download.items[track.videoId]?.takeIf { it.mode == mode },
+                    onToggle = { onToggle(track.videoId) },
+                )
+            }
         }
     }
 }

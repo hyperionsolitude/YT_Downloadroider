@@ -161,6 +161,19 @@ class ModelsTest {
     }
 
     @Test
+    fun filterTracks_matchesTitleOrArtist() {
+        val tracks =
+            listOf(
+                Track("a", "u", "Golden Brown", "The Stranglers", 200, null),
+                Track("b", "u", "NO FEAR", "SAPFIR MADE IT", 60, null),
+            )
+        assertEquals(tracks, filterTracks(tracks, "  "))
+        assertEquals(listOf(tracks[0]), filterTracks(tracks, "golden"))
+        assertEquals(listOf(tracks[1]), filterTracks(tracks, "sapfir"))
+        assertEquals(emptyList<Track>(), filterTracks(tracks, "nothing"))
+    }
+
+    @Test
     fun formatDuration_handlesMinutesAndHours() {
         assertEquals("--:--", formatDuration(0))
         assertEquals("0:05", formatDuration(5))

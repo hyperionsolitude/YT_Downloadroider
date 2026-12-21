@@ -129,6 +129,18 @@ internal fun mediaCodecFlags(sampleFlags: Int): Int {
     return flags
 }
 
+/** Tracks whose title or artist contains [query] (case-insensitive). */
+internal fun filterTracks(
+    tracks: List<Track>,
+    query: String,
+): List<Track> {
+    val q = query.trim()
+    if (q.isBlank()) return tracks
+    return tracks.filter {
+        it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
+    }
+}
+
 internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return "0 MB"
     val kb = 1024.0
