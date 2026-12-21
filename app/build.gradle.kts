@@ -87,6 +87,11 @@ android {
         disable += setOf("AppLinkWarning", "IntentFilterUniqueDataAttributes", "SelectedPhotoAccess")
     }
 
+    androidResources {
+        // The UI is English-only; drop unused translations shipped by libraries.
+        localeFilters += listOf("en")
+    }
+
     testOptions {
         // FileDownloader logs on resume/retry; android.util.Log is a stub in JVM tests.
         unitTests.isReturnDefaultValues = true

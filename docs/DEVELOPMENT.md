@@ -53,6 +53,8 @@ Models.kt              Data models and shared helpers
 ## Conventions
 
 - Keep user-facing text in `res/values/strings.xml` (plurals for counts).
+  Only English is shipped (`androidResources.localeFilters` in
+  `app/build.gradle.kts`); add a locale there when translating.
 - Pure logic goes in `Models.kt` (or a small helper object) with JUnit tests.
 - Run ktlintFormat after edits; the full gate must be green before a release.
 - Device work: check the shared smoke lock, never overlap another project's

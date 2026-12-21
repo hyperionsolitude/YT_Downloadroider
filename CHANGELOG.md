@@ -47,8 +47,9 @@ Download reliability and Google Play readiness.
   serialized by the default 5-per-host limit.
 - Download-bar derived state is memoized; post-track media rescans are
   throttled to once per 5 seconds.
-- R8 no longer keeps every app class; nested license resources are excluded.
-  Release APK ~2.38 MB.
+- R8 no longer keeps every app class; nested license resources are excluded
+  and unused library translations are filtered (English-only UI).
+  Release APK ~2.33 MB.
 
 ### Google Play
 
