@@ -77,9 +77,10 @@ cleanup() {
   if [[ -n "$LOCAL_LOCK" ]]; then
     rmdir "$LOCAL_LOCK" >/dev/null 2>&1 || true
   fi
-  # best-effort restore rotation and put device to sleep
+  # best-effort restore rotation/font scale and put device to sleep
   ash "wm set-user-rotation lock 0" >/dev/null 2>&1 || true
   ash "wm set-user-rotation free" >/dev/null 2>&1 || true
+  if [[ -n "${FONT_SCALE:-}" ]]; then ash "settings put system font_scale $FONT_SCALE" >/dev/null 2>&1 || true; fi
   ash "svc power stayon false" >/dev/null 2>&1 || true
   ash "input keyevent 223" >/dev/null 2>&1 || true
   log "device sleep requested"
@@ -248,6 +249,7 @@ mute_device() {
 
 wake_device
 mute_device
+FONT_SCALE="$(ash 'settings get system font_scale' 2>/dev/null | tr -d '\r')"
 
 ARTDIR="${TMPDIR:-/tmp}/ytmusicdl-smoke-${SERIAL}"
 mkdir -p "$ARTDIR"
@@ -610,6 +612,15 @@ ash "wm set-user-rotation free" >/dev/null 2>&1 || true
 sleep 2
 assert_text "Fetch link" 15
 
+# --- large font scale ---
+log "checking large font scale"
+ash "settings put system font_scale 1.5" >/dev/null 2>&1 || true
+sleep 2
+assert_text "Fetch link" 15
+screenshot "large-font"
+ash "settings put system font_scale ${FONT_SCALE:-1.0}" >/dev/null 2>&1 || true
+sleep 2
+
 # --- mode switch (video) ---
 tap_text "Video"
 sleep 1
@@ -688,6 +699,30 @@ if tap_content_desc "Saved playlists"; then
 else
   log "WARN: could not locate Saved playlists icon; skipping screen assertion"
 fi
+
+# --- session restore after a system kill (task must survive) ---
+log "checking session restore after process kill"
+pid_before="$(ash "pidof $PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+ash "input keyevent 3" >/dev/null 2>&1 || true
+sleep 1
+ash "am kill $PKG" >/dev/null 2>&1 || true
+sleep 1
+pid_after="$(ash "pidof $PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+ash "am start -n $ACTIVITY" >/dev/null 2>&1 || true
+sleep 3
+assert_text "Me at the zoo" 20
+screenshot "restored"
+if [[ -n "$pid_before" && "$pid_before" == "$pid_after" ]]; then
+  log "WARN: process survived am kill; restore path not exercised"
+fi
+
+# --- VIEW intent from an external app/browser ---
+log "checking VIEW intent"
+ash "am force-stop $PKG" >/dev/null 2>&1 || true
+ash "am start -a android.intent.action.VIEW -d 'https://youtu.be/jNQXAC9IVRw' -n $ACTIVITY" >/dev/null 2>&1 ||
+  fail "failed to launch VIEW intent"
+assert_text "Me at the zoo" 45
+assert_text "Download 1 track" 20
 
 assert_no_fatal_logcat
 screenshot "final"
