@@ -25,6 +25,9 @@ after itself and puts the device to sleep.
 - [ ] Android 8.0/9 (minSdk 26): storage permissions, MediaStore publish
 - [ ] Android 11, 12L, 13, 14, 15, 16/17 (whichever available)
 - [ ] Phone, tablet/foldable, landscape, large font scale, dark/light theme
+- [ ] Wi-Fi-only switch: on mobile data the queue waits (paused notification),
+      then downloads after tapping Resume on Wi-Fi
+- [ ] Theme selector: System / Light / Dark persists across restarts
 - [ ] Notification permission denied: download still works, no crash
 - [ ] Media read permission denied: app works, checkmarks may be incomplete
 - [ ] SAF folder on SD card; folder deleted while downloading (fallback)

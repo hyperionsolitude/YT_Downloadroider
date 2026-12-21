@@ -87,6 +87,8 @@ GitHub Actions builds a minified release APK (debug-signed for direct install) a
 - **Already-downloaded detection:** mode-aware (audio/video tracked separately) using download history plus exact normalized title/artist/filename matching (duration-checked when available); shows checking status and downloaded count.
 - **Saved playlists:** reopenable library with destination remembered.
 - **Track filter:** quickly narrow long playlists by title or artist.
+- **Theme:** follow the system or force light/dark in the About dialog.
+- **Wi-Fi-only downloads:** optional switch in the download bar; on a metered network the queue waits with a paused notification.
 - **Share/View intents:** accepts shared YouTube links and YouTube VIEW intents.
 - **Space estimate:** shows estimated size needed vs free/total space.
 
