@@ -155,4 +155,24 @@ class DownloadHistoryMatchTest {
         assertTrue(DownloadHistory.durationMatches(180L, null))
         assertTrue(DownloadHistory.durationMatches(null, null))
     }
+
+    @Test
+    fun channelArtistName_doesNotBlockIdenticalTitleMatchScore() {
+        // Common case: file was saved with YouTube channel/uploader artist while
+        // playlist metadata provides the real song artist.
+        val result = score("NFrealmusic", "The Search", "NF", "The Search")
+        assertEquals(1.0, result.titleScore, 0.0001)
+        // Artist differs, but the title is an exact distinctive match.
+        assertTrue(result.artistScore < 0.3)
+        val accepted =
+            DownloadHistory.isConfidentNameMatch(
+                score = result.score,
+                titleScore = result.titleScore,
+                artistScore = result.artistScore,
+                margin = 0.4,
+                trackTitle = "The Search",
+                titleTokensIdentical = true,
+            )
+        assertTrue(accepted)
+    }
 }
