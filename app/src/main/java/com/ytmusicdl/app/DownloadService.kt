@@ -565,10 +565,17 @@ class DownloadService : Service() {
                                 notifyProgress(force = true)
 
                                 try {
+                                    var lastProgressAt = 0L
                                     downloadOne(track, playlistName, mode, videoQuality) { fraction ->
                                         checkCanceled()
-                                        setItem(track.videoId, ItemProgress(Status.RUNNING, fraction, mode = mode))
-                                        notifyProgress()
+                                        // Progress arrives per percent; ~4 updates/s is smooth
+                                        // enough and avoids churning the shared state map.
+                                        val now = android.os.SystemClock.elapsedRealtime()
+                                        if (fraction >= 1f || now - lastProgressAt >= 250L) {
+                                            lastProgressAt = now
+                                            setItem(track.videoId, ItemProgress(Status.RUNNING, fraction, mode = mode))
+                                            notifyProgress()
+                                        }
                                     }
                                     checkCanceled()
                                     setItem(track.videoId, ItemProgress(Status.DONE, 1f, mode = mode))
