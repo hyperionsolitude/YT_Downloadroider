@@ -33,6 +33,7 @@
     <string name="fallback_playlist_name">Playlist</string>
     <string name="fallback_selected_folder">Selected folder</string>
     <string name="action_rename_playlist">Rename playlist</string>
+    <string name="action_recheck">Recheck downloads</string>
     <string name="dialog_rename_title">Playlist name</string>
     <string name="label_folder_name">Name used for the download folder</string>
     <plurals name="playlist_summary_tracks">

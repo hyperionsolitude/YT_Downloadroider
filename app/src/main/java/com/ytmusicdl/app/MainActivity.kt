@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -470,6 +471,13 @@ private fun MainScreen(
                                             Icon(
                                                 Icons.Default.Edit,
                                                 contentDescription = stringResource(R.string.action_rename_playlist),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        IconButton(onClick = { viewModel.refreshDownloaded() }) {
+                                            Icon(
+                                                Icons.Default.Refresh,
+                                                contentDescription = stringResource(R.string.action_recheck),
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
