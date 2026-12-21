@@ -592,6 +592,12 @@ assert_text "Download 1 track" 20
 assert_text "Simultaneous downloads" 10
 screenshot "fetched"
 
+# --- manual recheck of downloaded files ---
+if tap_content_desc "Recheck downloads"; then
+  sleep 1
+  assert_text "Me at the zoo" 15
+fi
+
 # --- select all / clear ---
 if has_text "Clear"; then
   tap_text "Clear"
