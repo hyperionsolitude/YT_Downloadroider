@@ -113,6 +113,7 @@
 - 2026-12-21 17:20+03: SAF publish now overwrites existing document in place to avoid delete-before-write loss (`482802d`); small test/doc/refactor batches (`4ff535b`, README/tracking). Consolidated download cancellation checks (`ec27a20`). Full gates PASS; pushed verified code commits.
 - 2026-12-21 18:45+03: Long-run session started (stop 2026-12-22 14:00+03), goal: Google Play readiness + optimization. CI run 50836741889 finished successfully and published `build-36-9682195` (versionCode 10 / 1.8), so no duplicate manual release.
 - 2026-12-21 18:46+03: Generated upload key outside the repo (`~/.android/ytmusicdl-upload.jks`, properties chmod 600); release signing config added (`f458ce4`). Play docs written (`c459ca4`) and in-app About/privacy dialog added (`169f85f`). Splash screen + 48dp rename touch target + `MainTopBar` extraction (`fbcf50c`); back handling on the library page and cancellable retry backoff (`c813e65`). Added upload-key-signed `play` build type (`83f74bc`), rendered the 512px Play listing icon (`008fb6b`), and extended the smoke script to check the About dialog and recover from signature mismatches (`72dc75a`). `bundlePlay` produced a signed `app-play.aab`; full gate green.
+- 2026-12-21 19:30+03: OkHttp dispatcher raised to 64 requests/host so 4 chunk connections x parallel tracks are not serialized. Extracted all user-facing UI/notification text into `strings.xml` (plurals for track counts), moved `formatBytes`/`formatDuration` to `Models.kt` (adds hours), added unit tests, throttled post-track media rescans to 5s, fixed destination state after loading saved playlists, and capped the download panel to a scrollable 50% of screen height for landscape/large fonts.
 - Known limitation: if app/process is killed while paused, in-memory DownloadService queue state is lost (temp files remain). User can reselect/restart; consider persisted queue state only if requested.
 
 ## Play Readiness To-Do
@@ -122,13 +123,13 @@
 | AAB build (`bundlePlay`) + mapping upload docs | completed | `app/build/outputs/bundle/play/app-play.aab` verified signed; mapping at `outputs/mapping/play/mapping.txt` | Upload mapping with each Play version |
 | Privacy policy + Data safety + listing docs | completed | `docs/play/*` written; in-app About dialog links the policy | Publish privacy policy URL |
 | Permissions declarations rationale | completed | `docs/play/permissions-declarations.md` | Fill Play Console declaration |
-| Accessibility (content descriptions, touch targets) | in-progress | Icons mostly described; rename button fixed to 48dp | Continue audit (contrast, semantics) |
-| Edge-to-edge/splash/predictive back polish | completed | Splash screen added; BackHandler on library page; edge-to-edge already on | Device-verify |
-| Performance: recomposition, IO, wake lock | in-progress | Retry backoff now cancellable; wake lock renewal + FGS timeout pending | Implement and verify |
-| APK/AAB size optimization | pending | APK ~2.3MB, play AAB ~5.5MB | Inspect and trim |
-| Security hardening | pending | Basic manifest hardening | Audit intents, logging, pending intents, prefs |
-| More unit tests | pending | Matching/models covered | Add tests for changed logic |
-| Version bump + release | pending | 10 / 1.8 | Bump after code batches; ask before push |
+| Accessibility (content descriptions, touch targets) | completed | 48dp rename target, all UI text externalized, download panel scrolls within half the screen | Keep audit on new UI |
+| Edge-to-edge/splash/predictive back polish | completed | Splash screen added; BackHandler on library page; edge-to-edge already on; device-verified | - |
+| Performance: recomposition, IO, wake lock | completed | Retry backoff cancellable, wake lock renewed per track, FGS timeout handled, dispatcher raised to 64/host, post-track scans throttled, download-bar state memoized | Measure on a long playlist if needed |
+| APK/AAB size optimization | completed | R8 app keep removed, nested licenses excluded: APK ~2.4MB, play AAB ~5.4MB | - |
+| Security intent hardening | completed | playlist extra validated, autodownload capped, SAF path canonicalized, pending intents immutable | - |
+| More unit tests | completed | Added formatBytes/formatDuration/uniqueFileName/entity/confidence tests | Keep adding per bug fix |
+| Version bump + release | in-progress | 11 / 1.9, gate green, `bundlePlay` signed | Ask user before push/GitHub release |
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
