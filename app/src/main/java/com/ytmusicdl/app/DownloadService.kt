@@ -1134,7 +1134,9 @@ class DownloadService : Service() {
         force: Boolean = false,
     ) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastNotificationAt < 400) return
+        // One update per second is enough for a progress notification and lowers
+        // SystemUI wake-ups versus updating on every percent.
+        if (!force && now - lastNotificationAt < 1000) return
         lastNotificationAt = now
         runCatching {
             val manager = getSystemService(NotificationManager::class.java)

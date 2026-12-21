@@ -12,6 +12,8 @@ Download reliability and Google Play readiness.
 - Foreground-service timeouts (Android 15+ dataSync limit) pause the queue
   gracefully instead of crashing; the wake lock is renewed per track.
 - Very large playlists no longer risk the Binder intent limit.
+- The download queue survives a process kill (up to 24 hours): relaunching
+  shows it paused with Resume/Stop, reusing partial files.
 - Files are only overwritten when they belong to the same track; tracks with
   identical artist/title get a free `name (1)` name instead of destroying each
   other.

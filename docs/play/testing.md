@@ -31,8 +31,8 @@ after itself and puts the device to sleep.
 - [ ] Notification permission denied: download still works, no crash
 - [ ] Media read permission denied: app works, checkmarks may be incomplete
 - [ ] SAF folder on SD card; folder deleted while downloading (fallback)
-- [ ] Pause -> kill app -> relaunch: app starts clean, temp files are
-      eventually cleaned (known limitation: the queue itself is not restored)
+- [ ] Pause -> kill app -> relaunch: the queue is restored as paused and
+      Resume continues from the partial files (entries expire after 24h)
 - [ ] Share a link from a browser and from YouTube Music; VIEW intent from
       a browser
 - [ ] Long playlist (300+ tracks): filter field, select all, parallel count
@@ -44,5 +44,5 @@ after itself and puts the device to sleep.
 
 - English-only UI for now.
 - Some videos are unavailable without login (age-restricted/members-only).
-- The in-memory queue is lost if the process dies; partial files resume when
-  the same tracks are downloaded again.
+- A restored queue older than 24 hours is discarded; partial files are cleaned
+  up by the next download of the same tracks.
