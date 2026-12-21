@@ -53,13 +53,20 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Prefer the upload key when available; fall back to debug signing so
-            // the APK still installs directly for local testing.
-            signingConfig = if (hasUploadKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // Debug signing keeps direct APK installs updatable over existing builds.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+        if (hasUploadKey) {
+            // Play uploads use the upload key: ./gradlew bundlePlayRelease
+            create("play") {
+                initWith(getByName("release"))
+                signingConfig = signingConfigs.getByName("release")
+                matchingFallbacks += listOf("release")
+            }
         }
     }
 

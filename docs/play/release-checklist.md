@@ -11,23 +11,29 @@
   upload key means requesting a key reset from Play (Play App Signing keeps the
   app signing key safe).
 - Enable **Play App Signing** when creating the app in Play Console.
+- Existing direct-install users have debug-signed APKs; a Play install cannot
+  update over them (INSTALL_FAILED_UPDATE_INCOMPATIBLE). They must uninstall
+  first, which deletes app data. Mention this in the migration release notes;
+  media files in the selected folder are not affected.
 
 ## Build artifacts
 
 ```bash
-./gradlew assembleRelease   # APK for local/device testing
-./gradlew bundleRelease     # AAB for Play upload
+./gradlew assembleRelease   # APK for local/device testing (debug-signed)
+./gradlew bundlePlay        # AAB for Play upload (upload-key signed)
 ```
 
-- AAB: `app/build/outputs/bundle/release/app-release.aab`
+`bundlePlay` only exists when signing material is configured; without it the
+project falls back to debug signing and only local APK installs work.
+
+- AAB: `app/build/outputs/bundle/play/app-play.aab`
 - Mapping (deobfuscation) file: `app/build/outputs/mapping/release/mapping.txt`
   - Upload it in Play Console or let the Play plugin do it if configured.
   - Keep it for every uploaded version; without it crash reports are unreadable.
 - Verify the AAB signature:
 
 ```bash
-$ANDROID_HOME/build-tools/<ver>/jarsigner -verify -verbose -certs \
-  app/build/outputs/bundle/release/app-release.aab
+jarsigner -verify -verbose -certs app/build/outputs/bundle/play/app-play.aab
 ```
 
 ## Version
@@ -66,7 +72,7 @@ $ANDROID_HOME/build-tools/<ver>/jarsigner -verify -verbose -certs \
 ## Pre-upload verification
 
 - [ ] Full gate green: `./gradlew testDebugUnitTest lintDebug ktlintCheck detekt assembleRelease`
-- [ ] `./gradlew bundleRelease` succeeds and is signed with the upload key
+- [ ] `./gradlew bundlePlay` succeeds and is signed with the upload key
 - [ ] Smoke test on a real device (`scripts/device_smoke_test.sh`)
 - [ ] Version bumped and mapping file saved
 - [ ] Privacy policy URL live

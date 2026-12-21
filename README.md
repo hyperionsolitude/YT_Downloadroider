@@ -32,6 +32,23 @@ export ANDROID_HOME=$HOME/Library/Android/sdk   # adjust for your system
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
+### Google Play bundle
+
+```bash
+./gradlew bundlePlay
+```
+
+Output: `app/build/outputs/bundle/play/app-play.aab` (mapping file:
+`app/build/outputs/mapping/play/mapping.txt`).
+
+The `play` build type is upload-key signed and only exists when signing
+material is configured at `keystore.properties` (project root, gitignored) or
+`~/.android/ytmusicdl-keystore.properties`. Regular `assembleRelease` stays
+debug-signed so direct APK installs keep updating over existing builds.
+
+Play Console preparation (privacy policy, data safety answers, store listing
+draft, permission rationale, release checklist) lives in [`docs/play/`](docs/play/).
+
 ## Download Prebuilt APK
 
 GitHub Actions builds a minified release APK (debug-signed for direct install) and publishes it as a release asset:
