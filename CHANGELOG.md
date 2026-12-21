@@ -26,6 +26,7 @@ Download reliability and Google Play readiness.
 - Back from the saved-playlists page returns to the main page.
 - Download panel scrolls and caps at half the screen height, so controls stay
   reachable in landscape or with large fonts.
+- Track filter for large playlists (title or artist).
 - All user-facing text moved to `strings.xml` (with plurals), ready for
   translation.
 - Red-derived Material 3 container colors for chips.
