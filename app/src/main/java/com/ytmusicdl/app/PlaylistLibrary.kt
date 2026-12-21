@@ -137,6 +137,16 @@ object PlaylistLibrary {
                 },
             )
         }
-        file(context).writeText(arr.toString(2))
+        val target = file(context)
+        val text = arr.toString(2)
+        // Atomic replace: readers (and a second writer) never see a partial file.
+        synchronized(target) {
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(target)) {
+                target.writeText(text)
+                tmp.delete()
+            }
+        }
     }
 }

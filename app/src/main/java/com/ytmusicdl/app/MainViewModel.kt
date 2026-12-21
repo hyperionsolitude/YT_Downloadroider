@@ -100,7 +100,12 @@ class MainViewModel(
                             tracks = result.tracks,
                             downloaded = emptySet(),
                             selected = result.tracks.map { track -> track.videoId }.toSet(),
-                            error = if (result.tracks.isEmpty()) "No playable tracks found" else null,
+                            error =
+                                if (result.tracks.isEmpty()) {
+                                    getApplication<Application>().getString(R.string.error_no_tracks)
+                                } else {
+                                    null
+                                },
                         )
                     }
                     // A newer fetch/refresh supersedes this scan; never apply stale results.
@@ -170,7 +175,7 @@ class MainViewModel(
                         it.copy(
                             loading = false,
                             checkingDownloads = false,
-                            error = t.message ?: "Could not load the link",
+                            error = t.message ?: getApplication<Application>().getString(R.string.error_load_failed),
                         )
                     }
                 }
@@ -411,7 +416,16 @@ class MainViewModel(
                                 },
                             )
                         }
-                    uiCacheFile.writeText(json.toString())
+                    val text = json.toString()
+                    // Atomic replace: a concurrent write/read can never see half a file.
+                    synchronized(uiCacheFile) {
+                        val tmp = File(uiCacheFile.parentFile, "${uiCacheFile.name}.tmp")
+                        tmp.writeText(text)
+                        if (!tmp.renameTo(uiCacheFile)) {
+                            uiCacheFile.writeText(text)
+                            tmp.delete()
+                        }
+                    }
                 }
             }
     }

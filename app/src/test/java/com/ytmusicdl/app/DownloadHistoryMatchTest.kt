@@ -20,6 +20,32 @@ class DownloadHistoryMatchTest {
     ) = DownloadHistory.nameMatchScore(fileArtist, fileTitle, trackArtist, trackTitle)
 
     @Test
+    fun isConfidentNameMatch_rejectsSmallMargin() {
+        assertFalse(
+            DownloadHistory.isConfidentNameMatch(
+                score = 0.95,
+                titleScore = 1.0,
+                artistScore = 0.8,
+                margin = 0.05,
+                trackTitle = "Some Distinctive Title",
+                titleTokensIdentical = true,
+            ),
+        )
+    }
+
+    @Test
+    fun isConfidentNameMatch_titleOnlyNeedsDistinctiveTitle() {
+        assertFalse(DownloadHistory.isConfidentNameMatch(0.7, 1.0, 0.0, 0.5, "You"))
+        assertTrue(DownloadHistory.isConfidentNameMatch(0.7, 1.0, 0.0, 0.5, "Midnight City Lights"))
+    }
+
+    @Test
+    fun isConfidentNameMatch_artistHintAcceptsLowerTitle() {
+        assertTrue(DownloadHistory.isConfidentNameMatch(0.8, 0.9, 0.5, 0.2, "Song"))
+        assertFalse(DownloadHistory.isConfidentNameMatch(0.8, 0.9, 0.2, 0.2, "Song"))
+    }
+
+    @Test
     fun featuredArtistOnlyInTrackTitle_stillMatches() {
         val result = score("Eminem", "Godzilla", "Eminem", "Godzilla (feat. Juice WRLD)")
         assertTrue(result.titleScore >= 0.85)

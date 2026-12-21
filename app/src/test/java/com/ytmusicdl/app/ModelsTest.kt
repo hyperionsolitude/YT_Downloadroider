@@ -135,6 +135,30 @@ class ModelsTest {
     }
 
     @Test
+    fun formatDuration_handlesMinutesAndHours() {
+        assertEquals("--:--", formatDuration(0))
+        assertEquals("0:05", formatDuration(5))
+        assertEquals("3:07", formatDuration(187))
+        assertEquals("1:02:03", formatDuration(3723))
+    }
+
+    @Test
+    fun formatBytes_usesReadableUnits() {
+        assertEquals("0 MB", formatBytes(0))
+        assertEquals("512 KB", formatBytes(512L * 1024))
+        assertEquals("1.5 MB", formatBytes((1.5 * 1024 * 1024).toLong()))
+        assertEquals("2.0 GB", formatBytes(2L * 1024 * 1024 * 1024))
+    }
+
+    @Test
+    fun uniqueFileName_avoidsTakenNames() {
+        assertEquals("song.m4a", uniqueFileName("song.m4a", emptySet()))
+        assertEquals("song (1).m4a", uniqueFileName("song.m4a", setOf("song.m4a")))
+        assertEquals("song (2).m4a", uniqueFileName("song.m4a", setOf("song.m4a", "song (1).m4a")))
+        assertEquals("song (1)", uniqueFileName("song", setOf("song")))
+    }
+
+    @Test
     fun extractYouTubeUrl_skipsNonYouTubeLinks() {
         assertEquals(
             "https://youtu.be/second",

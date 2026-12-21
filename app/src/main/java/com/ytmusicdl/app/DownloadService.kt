@@ -291,7 +291,12 @@ class DownloadService : Service() {
             this,
             NOTIFICATION_ID,
             notification(
-                text = if (resume) "Resuming downloads…" else "Preparing ${tracks.size} track(s)…",
+                text =
+                    if (resume) {
+                        getString(R.string.notification_resuming)
+                    } else {
+                        resources.getQuantityString(R.plurals.notification_preparing, tracks.size, tracks.size)
+                    },
                 progress = 0,
                 indeterminate = true,
                 ongoing = true,
@@ -316,7 +321,7 @@ class DownloadService : Service() {
                 items =
                     state.items.mapValues { (_, item) ->
                         if (item.status == Status.RUNNING || item.status == Status.QUEUED) {
-                            item.copy(status = Status.PAUSED, message = "Paused")
+                            item.copy(status = Status.PAUSED, message = getString(R.string.status_paused))
                         } else {
                             item
                         }
@@ -328,9 +333,15 @@ class DownloadService : Service() {
             _state.value.items.values
                 .count { it.status == Status.FAILED }
         val pausedText =
-            buildString {
-                append("Paused • ${_state.value.finished}/${_state.value.total} done")
-                if (failed > 0) append(" • $failed failed")
+            if (failed > 0) {
+                getString(
+                    R.string.notification_paused_failed,
+                    _state.value.finished,
+                    _state.value.total,
+                    failed,
+                )
+            } else {
+                getString(R.string.notification_paused, _state.value.finished, _state.value.total)
             }
         publishNotification(
             text = pausedText,
@@ -359,7 +370,7 @@ class DownloadService : Service() {
                 items =
                     state.items.mapValues { (_, item) ->
                         if (item.status == Status.RUNNING || item.status == Status.QUEUED || item.status == Status.PAUSED) {
-                            item.copy(status = Status.CANCELED, message = "Stopped", progress = 0f)
+                            item.copy(status = Status.CANCELED, message = getString(R.string.status_stopped), progress = 0f)
                         } else {
                             item
                         }
@@ -367,7 +378,7 @@ class DownloadService : Service() {
             )
         }
         publishNotification(
-            text = "Stopped • ${_state.value.finished}/${_state.value.total} done",
+            text = getString(R.string.notification_stopped, _state.value.finished, _state.value.total),
             progress = overallPercent(_state.value.total),
             indeterminate = false,
             ongoing = false,
@@ -399,7 +410,7 @@ class DownloadService : Service() {
                 items =
                     state.items.mapValues { (_, item) ->
                         if (item.status == Status.RUNNING || item.status == Status.QUEUED) {
-                            item.copy(status = Status.PAUSED, message = "Paused")
+                            item.copy(status = Status.PAUSED, message = getString(R.string.status_paused))
                         } else {
                             item
                         }
@@ -409,7 +420,7 @@ class DownloadService : Service() {
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         publishNotification(
-            text = "Paused by Android after the background time limit - open the app to resume",
+            text = getString(R.string.notification_timeout),
             progress = overallPercent(_state.value.total),
             indeterminate = false,
             ongoing = false,
@@ -520,9 +531,16 @@ class DownloadService : Service() {
                 _state.value.items.values
                     .count { it.status == Status.FAILED }
             val text =
-                buildString {
-                    append("${finished.get()}/${tracks.size} done • ${active.get()} downloading")
-                    if (failed > 0) append(" • $failed failed")
+                if (failed > 0) {
+                    getString(
+                        R.string.notification_progress_failed,
+                        finished.get(),
+                        tracks.size,
+                        active.get(),
+                        failed,
+                    )
+                } else {
+                    getString(R.string.notification_progress, finished.get(), tracks.size, active.get())
                 }
             publishNotification(
                 text = text,
@@ -571,7 +589,7 @@ class DownloadService : Service() {
                                         ItemProgress(
                                             if (unavailable) Status.UNAVAILABLE else Status.FAILED,
                                             0f,
-                                            if (unavailable) "Unavailable on YouTube" else (t.message ?: "Download failed"),
+                                            if (unavailable) getString(R.string.message_unavailable_youtube) else (t.message ?: getString(R.string.download_failed)),
                                             mode = mode,
                                         ),
                                     )
@@ -601,16 +619,16 @@ class DownloadService : Service() {
 
         val parts =
             buildList {
-                if (saved > 0) add("$saved downloaded")
+                if (saved > 0) add(getString(R.string.summary_downloaded, saved))
                 val alreadyPresent = tracks.count { it.videoId in alreadyDownloaded }
-                if (alreadyPresent > 0) add("$alreadyPresent already present")
-                if (unavailable > 0) add("$unavailable unavailable")
-                if (failed > 0) add("$failed failed")
+                if (alreadyPresent > 0) add(getString(R.string.summary_already_present, alreadyPresent))
+                if (unavailable > 0) add(getString(R.string.summary_unavailable, unavailable))
+                if (failed > 0) add(getString(R.string.summary_failed, failed))
             }
-        val summary = parts.joinToString(", ").ifBlank { "Nothing new to download" }
+        val summary = parts.joinToString(", ").ifBlank { getString(R.string.summary_nothing_new) }
 
         publishNotification(
-            text = "Finished • $summary",
+            text = getString(R.string.notification_finished, summary),
             progress = 100,
             indeterminate = false,
             ongoing = false,
@@ -1148,12 +1166,12 @@ class DownloadService : Service() {
         val state = _state.value
         when {
             state.running && state.paused -> {
-                builder.addAction(0, "Resume", actionPendingIntent(ACTION_RESUME, 1))
-                builder.addAction(0, "Stop", actionPendingIntent(ACTION_STOP, 2))
+                builder.addAction(0, getString(R.string.action_resume), actionPendingIntent(ACTION_RESUME, 1))
+                builder.addAction(0, getString(R.string.action_stop), actionPendingIntent(ACTION_STOP, 2))
             }
             state.running -> {
-                builder.addAction(0, "Pause", actionPendingIntent(ACTION_PAUSE, 3))
-                builder.addAction(0, "Stop", actionPendingIntent(ACTION_STOP, 4))
+                builder.addAction(0, getString(R.string.action_pause), actionPendingIntent(ACTION_PAUSE, 3))
+                builder.addAction(0, getString(R.string.action_stop), actionPendingIntent(ACTION_STOP, 4))
             }
         }
         return builder.build()

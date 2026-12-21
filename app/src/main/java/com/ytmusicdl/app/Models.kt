@@ -112,6 +112,30 @@ internal fun mediaCodecFlags(sampleFlags: Int): Int {
     return flags
 }
 
+internal fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "0 MB"
+    val kb = 1024.0
+    val mb = kb * 1024
+    val gb = mb * 1024
+    return when {
+        bytes >= gb -> String.format(Locale.US, "%.1f GB", bytes / gb)
+        bytes >= mb -> String.format(Locale.US, "%.1f MB", bytes / mb)
+        else -> String.format(Locale.US, "%.0f KB", bytes / kb)
+    }
+}
+
+internal fun formatDuration(seconds: Long): String {
+    if (seconds <= 0) return "--:--"
+    val hours = seconds / 3600
+    val minutes = (seconds % 3600) / 60
+    val remaining = seconds % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, remaining)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, remaining)
+    }
+}
+
 /** First free variant of [base] ("name (1).ext", "name (2).ext", ...) not in [taken]. */
 internal fun uniqueFileName(
     base: String,

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -68,6 +71,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,7 +82,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,7 +95,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -188,6 +195,9 @@ private fun MainScreen(viewModel: MainViewModel) {
     var renameValue by remember { mutableStateOf("") }
     var showAbout by remember { mutableStateOf(false) }
 
+    // Resolved here (not inside the picker callback) so it follows configuration changes.
+    val selectedFolderFallback = stringResource(R.string.fallback_selected_folder)
+
     val folderLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocumentTree(),
@@ -199,7 +209,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                     )
                 }
-                val name = DownloadSettings.resolveFolderName(context, uri) ?: "Selected folder"
+                val name = DownloadSettings.resolveFolderName(context, uri) ?: selectedFolderFallback
                 DownloadSettings.setDestination(context, uri, name)
                 destination = DownloadSettings.displayPath(context, state.downloadFolder)
                 customDestination = true
@@ -212,16 +222,22 @@ private fun MainScreen(viewModel: MainViewModel) {
 
     LaunchedEffect(state.playlistName, state.downloadFolder) {
         destination = DownloadSettings.displayPath(context, state.downloadFolder)
+        customDestination = DownloadSettings.treeUri(context) != null
     }
 
     // Re-check the folder so finished/paused tracks become "downloaded" in the list.
     var wasRunning by remember { mutableStateOf(false) }
+    var lastRefreshAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(download.running, download.paused, download.finished) {
         val ended = wasRunning && !download.running
-        val progressWhileRunning = download.running && download.finished > 0
+        val now = SystemClock.elapsedRealtime()
+        // One media scan per finished track is wasteful for large playlists.
+        val throttled = now - lastRefreshAt < 5_000L
         if (ended || download.paused) {
+            lastRefreshAt = now
             viewModel.refreshDownloaded(preserveSelection = true)
-        } else if (progressWhileRunning) {
+        } else if (download.running && download.finished > 0 && !throttled) {
+            lastRefreshAt = now
             viewModel.refreshDownloaded(preserveSelection = true)
         }
         wasRunning = download.running
@@ -297,14 +313,25 @@ private fun MainScreen(viewModel: MainViewModel) {
                         val count = viewModel.downloadSelected()
                         if (count > 0) {
                             scope.launch {
-                                snackbarHostState.showSnackbar("Queued $count track(s). Saving to $destination")
+                                snackbarHostState.showSnackbar(
+                                    context.resources.getQuantityString(
+                                        R.plurals.snackbar_queued,
+                                        count,
+                                        count,
+                                        destination,
+                                    ),
+                                )
                             }
                         }
                     },
                     onRetryFailed = {
                         val count = viewModel.retryFailed()
                         if (count > 0) {
-                            scope.launch { snackbarHostState.showSnackbar("Retrying $count track(s)") }
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    context.resources.getQuantityString(R.plurals.snackbar_retrying, count, count),
+                                )
+                            }
                         }
                     },
                     onPause = viewModel::pauseDownloads,
@@ -334,14 +361,14 @@ private fun MainScreen(viewModel: MainViewModel) {
                             OutlinedTextField(
                                 value = state.url,
                                 onValueChange = viewModel::onUrlChange,
-                                label = { Text("YouTube playlist or video link") },
-                                placeholder = { Text("Playlist or video URL (audio only)") },
+                                label = { Text(stringResource(R.string.label_link)) },
+                                placeholder = { Text(stringResource(R.string.hint_link)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 trailingIcon = {
                                     if (state.url.isNotEmpty()) {
                                         IconButton(onClick = { viewModel.onUrlChange("") }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                            Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
                                         }
                                     }
                                 },
@@ -356,7 +383,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                             ) {
                                 Icon(Icons.Default.Search, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (state.loading) "Loading…" else "Fetch link")
+                                Text(if (state.loading) stringResource(R.string.action_loading) else stringResource(R.string.action_fetch))
                             }
 
                             if (state.loading) {
@@ -402,7 +429,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = state.playlistName ?: "Playlist",
+                                            text = state.playlistName ?: stringResource(R.string.fallback_playlist_name),
                                             style = MaterialTheme.typography.titleMedium,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -416,7 +443,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                                         ) {
                                             Icon(
                                                 Icons.Default.Edit,
-                                                contentDescription = "Rename playlist",
+                                                contentDescription = stringResource(R.string.action_rename_playlist),
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
@@ -428,16 +455,33 @@ private fun MainScreen(viewModel: MainViewModel) {
                                             .map { it.durationSeconds }
                                             .filter { it > 0 }
                                             .sum()
+                                    val summary =
+                                        pluralStringResource(
+                                            R.plurals.playlist_summary_tracks,
+                                            state.tracks.size,
+                                            state.tracks.size,
+                                            state.selected.size,
+                                        )
+                                    val withDuration =
+                                        if (selectedDuration > 0) {
+                                            stringResource(
+                                                R.string.playlist_summary_with_duration,
+                                                summary,
+                                                formatDuration(selectedDuration),
+                                            )
+                                        } else {
+                                            summary
+                                        }
                                     Text(
                                         text =
-                                            buildString {
-                                                append("${state.tracks.size} tracks • ${state.selected.size} selected")
-                                                if (selectedDuration > 0) append(" • ${formatDuration(selectedDuration)}")
-                                                if (state.checkingDownloads) {
-                                                    append(" • checking already downloaded files…")
-                                                } else {
-                                                    append(" • ${state.downloaded.size} already downloaded")
-                                                }
+                                            if (state.checkingDownloads) {
+                                                stringResource(R.string.playlist_summary_checking, withDuration)
+                                            } else {
+                                                stringResource(
+                                                    R.string.playlist_summary_downloaded,
+                                                    withDuration,
+                                                    state.downloaded.size,
+                                                )
                                             },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -451,9 +495,9 @@ private fun MainScreen(viewModel: MainViewModel) {
                                 }) {
                                     Text(
                                         if (state.selected.size == selectable && selectable > 0) {
-                                            "Clear"
+                                            stringResource(R.string.action_clear)
                                         } else {
-                                            "Select all"
+                                            stringResource(R.string.action_select_all)
                                         },
                                     )
                                 }
@@ -463,7 +507,7 @@ private fun MainScreen(viewModel: MainViewModel) {
                         Box(modifier = Modifier.weight(1f)) {
                             if (state.tracks.isEmpty() && !state.loading) {
                                 Text(
-                                    text = "Paste a YouTube playlist or video link and tap Fetch.\nDownloads are saved to the folder above with title, artist and cover art.",
+                                    text = stringResource(R.string.empty_main),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier =
@@ -489,13 +533,13 @@ private fun MainScreen(viewModel: MainViewModel) {
                         if (showRename) {
                             AlertDialog(
                                 onDismissRequest = { showRename = false },
-                                title = { Text("Playlist name") },
+                                title = { Text(stringResource(R.string.dialog_rename_title)) },
                                 text = {
                                     OutlinedTextField(
                                         value = renameValue,
                                         onValueChange = { renameValue = it },
                                         singleLine = true,
-                                        label = { Text("Name used for the download folder") },
+                                        label = { Text(stringResource(R.string.label_folder_name)) },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 },
@@ -505,10 +549,10 @@ private fun MainScreen(viewModel: MainViewModel) {
                                             viewModel.setPlaylistName(renameValue)
                                             showRename = false
                                         },
-                                    ) { Text("Save") }
+                                    ) { Text(stringResource(R.string.action_save)) }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { showRename = false }) { Text("Cancel") }
+                                    TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.action_cancel)) }
                                 },
                             )
                         }
@@ -537,25 +581,25 @@ private fun MainTopBar(
     TopAppBar(
         title = {
             Text(
-                if (page == 0) "YT Music DL" else "Saved playlists",
+                if (page == 0) stringResource(R.string.app_name) else stringResource(R.string.title_saved_playlists),
                 fontWeight = FontWeight.SemiBold,
             )
         },
         navigationIcon = {
             if (page == 1) {
                 IconButton(onClick = { onPageChange(0) }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                 }
             }
         },
         actions = {
             if (page == 0) {
                 IconButton(onClick = { onPageChange(1) }) {
-                    Icon(painterResource(R.drawable.ic_library_music), contentDescription = "Saved playlists")
+                    Icon(painterResource(R.drawable.ic_library_music), contentDescription = stringResource(R.string.action_saved_playlists))
                 }
             }
             IconButton(onClick = onAbout) {
-                Icon(Icons.Default.Info, contentDescription = "About and privacy")
+                Icon(Icons.Default.Info, contentDescription = stringResource(R.string.action_about_privacy))
             }
         },
         colors =
@@ -578,29 +622,34 @@ private fun AboutDialog(
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName
             }.getOrNull().orEmpty()
         }
-    val policyUrl =
-        "https://github.com/hyperionsolitude/YT_Downloadroider/blob/main/docs/play/privacy-policy.md"
+    val policyUrl = stringResource(R.string.privacy_policy_url)
+    var showLicenses by remember { mutableStateOf(false) }
+    if (showLicenses) {
+        LicensesDialog(onDismiss = { showLicenses = false })
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("About YT Music DL") },
+        title = { Text(stringResource(R.string.about_title)) },
         text = {
             Column {
-                Text("Version ${version.ifBlank { "unknown" }}")
-                Spacer(Modifier.height(8.dp))
                 Text(
-                    "Downloads YouTube / YouTube Music links to your device. " +
-                        "No ads, no account, no tracking.",
+                    stringResource(
+                        R.string.about_version,
+                        version.ifBlank { stringResource(R.string.about_unknown_version) },
+                    ),
                 )
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Your playlists, settings and download history stay on this device. " +
-                        "The app only contacts YouTube/Google servers to fetch the content you request.",
-                )
+                Text(stringResource(R.string.about_tagline))
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.about_data_note))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Only download content you have the right to download.",
+                    stringResource(R.string.about_rights_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                TextButton(onClick = { showLicenses = true }) {
+                    Text(stringResource(R.string.action_licenses))
+                }
             }
         },
         confirmButton = {
@@ -610,10 +659,48 @@ private fun AboutDialog(
                         context.startActivity(Intent(Intent.ACTION_VIEW, policyUrl.toUri()))
                     }
                 },
-            ) { Text("Privacy policy") }
+            ) { Text(stringResource(R.string.action_privacy_policy)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
+    )
+}
+
+@Composable
+private fun LicensesDialog(onDismiss: () -> Unit) {
+    val entries =
+        listOf(
+            "NewPipeExtractor" to "GPLv3",
+            "Rhino (Mozilla)" to "MPL 2.0",
+            "OkHttp" to "Apache 2.0",
+            "AndroidX / Jetpack Compose" to "Apache 2.0",
+            "Coil" to "Apache 2.0",
+            "Kotlin / coroutines" to "Apache 2.0",
+        )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.licenses_title)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    stringResource(
+                        R.string.licenses_source_note,
+                        stringResource(R.string.licenses_repo_url),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                entries.forEach { (name, license) ->
+                    Text(
+                        stringResource(R.string.licenses_entry, name, license),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         },
     )
 }
@@ -625,13 +712,32 @@ private fun LibraryPage(
     onDelete: (SavedPlaylist) -> Unit,
 ) {
     val context = LocalContext.current
+    var pendingDelete by remember { mutableStateOf<SavedPlaylist?>(null) }
+    pendingDelete?.let { sp ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.dialog_delete_title)) },
+            text = { Text(stringResource(R.string.dialog_delete_message, sp.label)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(sp)
+                        pendingDelete = null
+                    },
+                ) { Text(stringResource(R.string.action_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
     if (saved.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "No saved playlists yet.\nFetch a playlist and it will appear here.",
+                text = stringResource(R.string.empty_library),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -673,15 +779,19 @@ private fun LibraryPage(
                         )
                         val folder = if (MusicExtractor.isPlaylistUrl(sp.url)) sp.name else null
                         Text(
-                            text = "Save to: ${DownloadSettings.displayPath(context, folder, sp.treeUri?.toUri(), sp.treeName)}",
+                            text =
+                                stringResource(
+                                    R.string.save_to_prefix,
+                                    DownloadSettings.displayPath(context, folder, sp.treeUri?.toUri(), sp.treeName),
+                                ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = { onDelete(sp) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove")
+                    IconButton(onClick = { pendingDelete = sp }) {
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_remove))
                     }
                 }
             }
@@ -702,7 +812,7 @@ private fun DestinationRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Save to",
+                text = stringResource(R.string.label_save_to),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -713,9 +823,9 @@ private fun DestinationRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TextButton(onClick = onPick) { Text("Change") }
+        TextButton(onClick = onPick) { Text(stringResource(R.string.action_change)) }
         if (custom) {
-            TextButton(onClick = onReset) { Text("Reset") }
+            TextButton(onClick = onReset) { Text(stringResource(R.string.action_reset)) }
         }
     }
 }
@@ -775,7 +885,12 @@ private fun TrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${track.artist.ifBlank { "Unknown artist" }} • ${formatDuration(track.durationSeconds)}",
+                text =
+                    stringResource(
+                        R.string.track_artist_duration,
+                        track.artist.ifBlank { stringResource(R.string.unknown_artist) },
+                        formatDuration(track.durationSeconds),
+                    ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -786,7 +901,7 @@ private fun TrackRow(
                 progress?.status == DownloadService.Status.CANCELED
             ) {
                 Text(
-                    text = progress.message ?: "Download failed",
+                    text = progress.message ?: stringResource(R.string.download_failed),
                     style = MaterialTheme.typography.labelSmall,
                     color =
                         when (progress.status) {
@@ -812,40 +927,40 @@ private fun TrackRow(
                 )
             progress?.status == DownloadService.Status.PAUSED ->
                 Text(
-                    text = "Paused",
+                    text = stringResource(R.string.status_paused),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             progress?.status == DownloadService.Status.DONE || (progress == null && downloaded) ->
                 Icon(
                     Icons.Default.CheckCircle,
-                    contentDescription = "Downloaded",
+                    contentDescription = stringResource(R.string.status_downloaded),
                     tint = Color(0xFF2E7D32),
                     modifier = Modifier.size(22.dp),
                 )
             progress?.status == DownloadService.Status.FAILED ->
                 Icon(
                     painterResource(R.drawable.ic_error_outline),
-                    contentDescription = "Failed",
+                    contentDescription = stringResource(R.string.status_failed),
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(22.dp),
                 )
             progress?.status == DownloadService.Status.UNAVAILABLE ->
                 Icon(
                     painterResource(R.drawable.ic_block),
-                    contentDescription = "Unavailable",
+                    contentDescription = stringResource(R.string.status_unavailable),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
                 )
             progress?.status == DownloadService.Status.CANCELED ->
                 Text(
-                    text = "Stopped",
+                    text = stringResource(R.string.status_stopped),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             progress?.status == DownloadService.Status.QUEUED ->
                 Text(
-                    text = "Queued",
+                    text = stringResource(R.string.status_queued),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -876,6 +991,13 @@ private fun DownloadBar(
     onStop: () -> Unit,
 ) {
     val enoughSpace = freeBytes <= 0L || neededBytes <= freeBytes
+    // Landscape and large font scales can make this panel taller than the screen.
+    val density = LocalDensity.current
+    val maxBarHeight =
+        with(density) {
+            LocalWindowInfo.current.containerSize.height
+                .toDp()
+        } * 0.5f
 
     Surface(tonalElevation = 3.dp) {
         Column(
@@ -883,6 +1005,8 @@ private fun DownloadBar(
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .heightIn(max = maxBarHeight)
+                    .verticalScroll(rememberScrollState())
                     .padding(16.dp),
         ) {
             if (download.running) {
@@ -893,90 +1017,37 @@ private fun DownloadBar(
                     onStop = onStop,
                 )
             } else {
-                Text(
-                    text = "Format",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = downloadMode == DownloadMode.AUDIO,
-                        onClick = { onModeChange(DownloadMode.AUDIO) },
-                        label = { Text("Audio only") },
-                    )
-                    FilterChip(
-                        selected = downloadMode == DownloadMode.VIDEO,
-                        onClick = { onModeChange(DownloadMode.VIDEO) },
-                        label = { Text("Video") },
-                    )
-                }
-                if (downloadMode == DownloadMode.VIDEO) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Quality (progressive video+audio)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf("best", "720p", "480p", "360p", "240p", "144p").forEach { q ->
-                            FilterChip(
-                                selected = videoQuality == q,
-                                onClick = { onQualityChange(q) },
-                                label = { Text(if (q == "best") "Best" else q) },
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Simultaneous downloads: $parallelDownloads",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedButton(
-                        onClick = { onParallelDownloadsChange(parallelDownloads - 1) },
-                        enabled = parallelDownloads > 1,
-                    ) { Text("-") }
-                    OutlinedButton(
-                        onClick = { onParallelDownloadsChange(parallelDownloads + 1) },
-                        enabled = parallelDownloads < maxParallelDownloads,
-                    ) { Text("+") }
-                }
-                Text(
-                    text = "Max $maxParallelDownloads (based on device cores)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                DownloadOptions(
+                    downloadMode = downloadMode,
+                    videoQuality = videoQuality,
+                    parallelDownloads = parallelDownloads,
+                    maxParallelDownloads = maxParallelDownloads,
+                    onModeChange = onModeChange,
+                    onQualityChange = onQualityChange,
+                    onParallelDownloadsChange = onParallelDownloadsChange,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text =
                         if (selectedCount > 0) {
-                            "$selectedCount selected • ~${formatBytes(neededBytes)} needed"
+                            stringResource(R.string.selected_summary, selectedCount, formatBytes(neededBytes))
                         } else {
-                            "Nothing selected"
+                            stringResource(R.string.nothing_selected)
                         },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text =
-                        buildString {
-                            append(destination)
-                            if (totalBytes > 0) {
-                                append(" • ")
-                                append(formatBytes(freeBytes))
-                                append(" free of ")
-                                append(formatBytes(totalBytes))
-                            }
+                        if (totalBytes > 0) {
+                            stringResource(
+                                R.string.destination_with_space,
+                                destination,
+                                formatBytes(freeBytes),
+                                formatBytes(totalBytes),
+                            )
+                        } else {
+                            destination
                         },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -984,7 +1055,7 @@ private fun DownloadBar(
                 if (!enoughSpace) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Not enough free space for the selected tracks",
+                        text = stringResource(R.string.not_enough_space),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -998,19 +1069,94 @@ private fun DownloadBar(
                     ) {
                         Icon(painterResource(R.drawable.ic_download), contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Download $selectedCount track(s)")
+                        Text(pluralStringResource(R.plurals.action_download_tracks, selectedCount, selectedCount))
                     }
                 }
                 val failedCount = download.items.values.count { it.status == DownloadService.Status.FAILED || it.status == DownloadService.Status.CANCELED }
                 if (failedCount > 0) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = onRetryFailed, enabled = !download.running, modifier = Modifier.fillMaxWidth()) {
-                        Text("Retry failed/stopped ($failedCount)")
+                        Text(pluralStringResource(R.plurals.action_retry_failed, failedCount, failedCount))
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DownloadOptions(
+    downloadMode: DownloadMode,
+    videoQuality: String,
+    parallelDownloads: Int,
+    maxParallelDownloads: Int,
+    onModeChange: (DownloadMode) -> Unit,
+    onQualityChange: (String) -> Unit,
+    onParallelDownloadsChange: (Int) -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.label_format),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = downloadMode == DownloadMode.AUDIO,
+            onClick = { onModeChange(DownloadMode.AUDIO) },
+            label = { Text(stringResource(R.string.mode_audio_only)) },
+        )
+        FilterChip(
+            selected = downloadMode == DownloadMode.VIDEO,
+            onClick = { onModeChange(DownloadMode.VIDEO) },
+            label = { Text(stringResource(R.string.mode_video)) },
+        )
+    }
+    if (downloadMode == DownloadMode.VIDEO) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.label_quality),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("best", "720p", "480p", "360p", "240p", "144p").forEach { q ->
+                FilterChip(
+                    selected = videoQuality == q,
+                    onClick = { onQualityChange(q) },
+                    label = { Text(if (q == "best") stringResource(R.string.quality_best) else q) },
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.label_parallel_downloads, parallelDownloads),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedButton(
+            onClick = { onParallelDownloadsChange(parallelDownloads - 1) },
+            enabled = parallelDownloads > 1,
+        ) { Text("-") }
+        OutlinedButton(
+            onClick = { onParallelDownloadsChange(parallelDownloads + 1) },
+            enabled = parallelDownloads < maxParallelDownloads,
+        ) { Text("+") }
+    }
+    Text(
+        text = stringResource(R.string.label_parallel_max, maxParallelDownloads),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -1020,17 +1166,21 @@ private fun DownloadRunningControls(
     onResume: () -> Unit,
     onStop: () -> Unit,
 ) {
-    val statusLabel = if (download.paused) "Paused" else "Downloading"
+    val statusLabel = stringResource(if (download.paused) R.string.status_paused else R.string.status_downloading)
     val failed = download.items.values.count { it.status == DownloadService.Status.FAILED }
     Text(
         text =
-            if (download.total > 0) {
-                buildString {
-                    append("$statusLabel • ${download.finished}/${download.total} done")
-                    if (failed > 0) append(" • $failed failed")
-                }
-            } else {
-                "$statusLabel…"
+            when {
+                download.total <= 0 -> stringResource(R.string.progress_indeterminate, statusLabel)
+                failed > 0 ->
+                    stringResource(
+                        R.string.progress_done_failed,
+                        statusLabel,
+                        download.finished,
+                        download.total,
+                        failed,
+                    )
+                else -> stringResource(R.string.progress_done, statusLabel, download.finished, download.total)
             },
         style = MaterialTheme.typography.bodySmall,
     )
@@ -1064,33 +1214,14 @@ private fun DownloadRunningControls(
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onClick = if (download.paused) onResume else onPause, modifier = Modifier.weight(1f)) {
-            Text(if (download.paused) "Resume" else "Pause")
+            Text(stringResource(if (download.paused) R.string.action_resume else R.string.action_pause))
         }
-        Button(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
+        Button(onClick = onStop, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_stop)) }
     }
     Spacer(Modifier.height(4.dp))
     Text(
-        text = "Stop clears incomplete temp files (downloaded files stay).",
+        text = stringResource(R.string.hint_stop_clears),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0) return "0 MB"
-    val kb = 1024.0
-    val mb = kb * 1024
-    val gb = mb * 1024
-    return when {
-        bytes >= gb -> String.format(Locale.US, "%.1f GB", bytes / gb)
-        bytes >= mb -> String.format(Locale.US, "%.1f MB", bytes / mb)
-        else -> String.format(Locale.US, "%.0f KB", bytes / kb)
-    }
-}
-
-private fun formatDuration(seconds: Long): String {
-    if (seconds <= 0) return "--:--"
-    val minutes = seconds / 60
-    val remaining = seconds % 60
-    return String.format(Locale.US, "%d:%02d", minutes, remaining)
 }
