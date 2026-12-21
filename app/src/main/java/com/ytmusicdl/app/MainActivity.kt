@@ -120,12 +120,13 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         val url =
-            intent.getStringExtra("playlist")?.takeIf { it.isNotBlank() }
+            intent.getStringExtra("playlist")?.takeIf { looksLikeYouTubeUrl(it) }
                 ?: intent.dataString?.takeIf { looksLikeYouTubeUrl(it) }
                 ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.let { extractYouTubeUrl(it) }
-        if (url.isNullOrBlank()) return
+                ?: return
         viewModel.onUrlChange(url)
-        viewModel.fetch(autoDownloadFirst = intent.getIntExtra("autodownload", 0))
+        // Cap auto-download so an external intent cannot queue an unbounded batch.
+        viewModel.fetch(autoDownloadFirst = intent.getIntExtra("autodownload", 0).coerceIn(0, 50))
     }
 }
 
@@ -137,13 +138,23 @@ private fun AppTheme(content: @Composable () -> Unit) {
             darkColorScheme(
                 primary = Color(0xFFFF8A80),
                 onPrimary = Color(0xFF5F0000),
+                primaryContainer = Color(0xFF93000A),
+                onPrimaryContainer = Color(0xFFFFDAD6),
                 secondary = Color(0xFFFFB4A8),
+                onSecondary = Color(0xFF5F0000),
+                secondaryContainer = Color(0xFF93000A),
+                onSecondaryContainer = Color(0xFFFFDAD6),
             )
         } else {
             lightColorScheme(
                 primary = Color(0xFFC62828),
                 onPrimary = Color.White,
+                primaryContainer = Color(0xFFFFDAD6),
+                onPrimaryContainer = Color(0xFF410002),
                 secondary = Color(0xFFD32F2F),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFFFDAD6),
+                onSecondaryContainer = Color(0xFF410002),
             )
         }
     MaterialTheme(colorScheme = colors, content = content)
@@ -253,15 +264,21 @@ private fun MainScreen(viewModel: MainViewModel) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (pagerState.currentPage == 0 && state.tracks.isNotEmpty()) {
+                // Download progress updates this scope often; avoid re-filtering the
+                // whole playlist and hitting the filesystem on every update.
                 val selectedTracks =
-                    state.tracks.filter {
-                        it.videoId in state.selected && it.videoId !in state.downloaded
+                    remember(state.tracks, state.selected, state.downloaded) {
+                        state.tracks.filter {
+                            it.videoId in state.selected && it.videoId !in state.downloaded
+                        }
                     }
                 val neededBytes =
-                    selectedTracks.sumOf {
-                        DownloadSettings.estimateBytes(it.durationSeconds, state.downloadMode, state.videoQuality)
+                    remember(selectedTracks, state.downloadMode, state.videoQuality) {
+                        selectedTracks.sumOf {
+                            DownloadSettings.estimateBytes(it.durationSeconds, state.downloadMode, state.videoQuality)
+                        }
                     }
-                val space = DownloadSettings.destinationSpace(context)
+                val space = remember(state.downloadFolder, destination) { DownloadSettings.destinationSpace(context) }
                 DownloadBar(
                     selectedCount = selectedTracks.size,
                     neededBytes = neededBytes,
