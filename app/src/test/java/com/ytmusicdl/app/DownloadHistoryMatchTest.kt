@@ -154,6 +154,8 @@ class DownloadHistoryMatchTest {
         assertTrue(DownloadHistory.durationMatches(null, 180L))
         assertTrue(DownloadHistory.durationMatches(180L, null))
         assertTrue(DownloadHistory.durationMatches(null, null))
+        assertTrue(DownloadHistory.durationMatches(0L, 180L))
+        assertTrue(DownloadHistory.durationMatches(180L, 0L))
     }
 
     @Test
