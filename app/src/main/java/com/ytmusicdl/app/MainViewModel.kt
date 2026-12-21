@@ -73,7 +73,8 @@ class MainViewModel(
     }
 
     fun fetch(autoDownloadFirst: Int = 0) {
-        val url = _ui.value.url.trim()
+        // Canonical /watch?v= or /playlist?list= works for every accepted link shape.
+        val url = normalizeYouTubeLink(_ui.value.url)
         if (url.isBlank()) return
         if (_ui.value.loading) {
             fetchJob?.cancel()

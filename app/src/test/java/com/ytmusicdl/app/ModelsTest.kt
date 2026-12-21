@@ -135,6 +135,32 @@ class ModelsTest {
     }
 
     @Test
+    fun normalizeYouTubeLink_canonicalizesLinks() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            normalizeYouTubeLink("https://youtu.be/dQw4w9WgXcQ?si=abc"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            normalizeYouTubeLink("https://music.youtube.com/watch?v=dQw4w9WgXcQ"),
+        )
+        assertEquals(
+            "https://www.youtube.com/playlist?list=PL123",
+            normalizeYouTubeLink("https://music.youtube.com/playlist?list=PL123&si=xyz"),
+        )
+        assertEquals(
+            "https://www.youtube.com/playlist?list=PL123",
+            normalizeYouTubeLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            normalizeYouTubeLink("https://www.youtube.com/shorts/dQw4w9WgXcQ?feature=share"),
+        )
+        assertEquals("https://example.com/x", normalizeYouTubeLink("https://example.com/x"))
+        assertEquals("not a link", normalizeYouTubeLink("  not a link  "))
+    }
+
+    @Test
     fun formatDuration_handlesMinutesAndHours() {
         assertEquals("--:--", formatDuration(0))
         assertEquals("0:05", formatDuration(5))

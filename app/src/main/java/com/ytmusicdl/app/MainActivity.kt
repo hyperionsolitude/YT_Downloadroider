@@ -36,6 +36,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -83,11 +85,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -360,47 +364,14 @@ private fun MainScreen(viewModel: MainViewModel) {
                 0 ->
                     Column(modifier = Modifier.fillMaxSize()) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            OutlinedTextField(
-                                value = state.url,
-                                onValueChange = viewModel::onUrlChange,
-                                label = { Text(stringResource(R.string.label_link)) },
-                                placeholder = { Text(stringResource(R.string.hint_link)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                trailingIcon = {
-                                    if (state.url.isNotEmpty()) {
-                                        IconButton(onClick = { viewModel.onUrlChange("") }) {
-                                            Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
-                                        }
-                                    }
-                                },
+                            LinkInputSection(
+                                url = state.url,
+                                loading = state.loading,
+                                error = state.error,
+                                onUrlChange = viewModel::onUrlChange,
+                                onClear = { viewModel.onUrlChange("") },
+                                onFetch = { viewModel.fetch() },
                             )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Button(
-                                onClick = viewModel::fetch,
-                                enabled = !state.loading && state.url.isNotBlank(),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Icon(Icons.Default.Search, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (state.loading) stringResource(R.string.action_loading) else stringResource(R.string.action_fetch))
-                            }
-
-                            if (state.loading) {
-                                Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-
-                            state.error?.let { message ->
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = message,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
 
                             Spacer(Modifier.height(8.dp))
 
@@ -533,29 +504,14 @@ private fun MainScreen(viewModel: MainViewModel) {
                         }
 
                         if (showRename) {
-                            AlertDialog(
-                                onDismissRequest = { showRename = false },
-                                title = { Text(stringResource(R.string.dialog_rename_title)) },
-                                text = {
-                                    OutlinedTextField(
-                                        value = renameValue,
-                                        onValueChange = { renameValue = it },
-                                        singleLine = true,
-                                        label = { Text(stringResource(R.string.label_folder_name)) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
+                            RenameDialog(
+                                value = renameValue,
+                                onValueChange = { renameValue = it },
+                                onSave = {
+                                    viewModel.setPlaylistName(renameValue)
+                                    showRename = false
                                 },
-                                confirmButton = {
-                                    TextButton(
-                                        onClick = {
-                                            viewModel.setPlaylistName(renameValue)
-                                            showRename = false
-                                        },
-                                    ) { Text(stringResource(R.string.action_save)) }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.action_cancel)) }
-                                },
+                                onDismiss = { showRename = false },
                             )
                         }
                     } // page 0 column
@@ -571,6 +527,102 @@ private fun MainScreen(viewModel: MainViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun LinkInputSection(
+    url: String,
+    loading: Boolean,
+    error: String?,
+    onUrlChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onFetch: () -> Unit,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(
+        value = url,
+        onValueChange = onUrlChange,
+        label = { Text(stringResource(R.string.label_link)) },
+        placeholder = { Text(stringResource(R.string.hint_link)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions =
+            KeyboardActions(
+                onGo = {
+                    if (!loading && url.isNotBlank()) {
+                        keyboard?.hide()
+                        onFetch()
+                    }
+                },
+            ),
+        modifier = Modifier.fillMaxWidth(),
+        trailingIcon = {
+            if (url.isNotEmpty()) {
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.action_clear))
+                }
+            }
+        },
+    )
+
+    Spacer(Modifier.height(8.dp))
+
+    Button(
+        onClick = {
+            keyboard?.hide()
+            onFetch()
+        },
+        enabled = !loading && url.isNotBlank(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Default.Search, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(if (loading) stringResource(R.string.action_loading) else stringResource(R.string.action_fetch))
+    }
+
+    if (loading) {
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    }
+
+    error?.let { message ->
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun RenameDialog(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dialog_rename_title)) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                label = { Text(stringResource(R.string.label_folder_name)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onSave) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

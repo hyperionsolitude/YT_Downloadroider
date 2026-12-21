@@ -79,6 +79,23 @@ internal fun looksLikeYouTubeUrl(text: String): Boolean {
     return host == "youtube.com" || host == "youtu.be" || host.endsWith(".youtube.com")
 }
 
+/** YouTube `list=` id, if the link points into a playlist. */
+internal fun playlistIdFromUrl(url: String): String? = Regex("""[?&]list=([A-Za-z0-9_-]+)""").find(url)?.groupValues?.get(1)
+
+private val VIDEO_ID_REGEX = Regex("[A-Za-z0-9_-]{11}")
+
+/**
+ * Canonical link handed to NewPipe: playlists as `/playlist?list=...`, videos as
+ * `/watch?v=...`. Non-YouTube or unrecognised input is returned trimmed.
+ */
+internal fun normalizeYouTubeLink(url: String): String {
+    val trimmed = url.trim()
+    if (!looksLikeYouTubeUrl(trimmed)) return trimmed
+    playlistIdFromUrl(trimmed)?.let { return "https://www.youtube.com/playlist?list=$it" }
+    val videoId = videoIdFromUrl(trimmed)
+    return if (VIDEO_ID_REGEX.matches(videoId)) "https://www.youtube.com/watch?v=$videoId" else trimmed
+}
+
 internal fun extractYouTubeUrl(text: String): String? =
     Regex("""https?://\S+""")
         .findAll(text)
