@@ -85,9 +85,18 @@ cleanup() {
   if [[ "$status" == "0" && -d "${ARTDIR:-}" ]]; then
     if [[ "$CAPTURE_LISTING" == "1" ]]; then
       mkdir -p "$LISTING_DIR"
-      local f
-      for f in "$ARTDIR"/*-launch.png "$ARTDIR"/*-about.png "$ARTDIR"/*-fetched.png "$ARTDIR"/*-saved-playlists.png; do
-        [[ -f "$f" ]] && cp "$f" "$LISTING_DIR/"
+      # Stable set: drop stale screenshots from earlier runs first.
+      rm -f "$LISTING_DIR"/*.png
+      local f base
+      for f in "$ARTDIR"/*.png; do
+        case "$f" in
+          *-launch.png) base="launch" ;;
+          *-about.png) base="about" ;;
+          *-fetched.png) base="fetched" ;;
+          *-saved-playlists.png) base="saved-playlists" ;;
+          *) continue ;;
+        esac
+        cp "$f" "$LISTING_DIR/$base.png"
       done
       log "copied listing screenshots to $LISTING_DIR"
     fi
@@ -523,7 +532,9 @@ cleanup_test_artifacts() {
 cleanup_test_artifacts
 ash "am force-stop $PKG" >/dev/null 2>&1 || true
 wake_device
-ash "am start -n $ACTIVITY" >/dev/null 2>&1 || fail "failed to launch activity"
+start_out="$(ash "am start -W -n $ACTIVITY" 2>&1)" || fail "failed to launch activity"
+cold_start_ms="$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/{print $2}' | tr -d '\r' | head -1)"
+log "cold start TotalTime: ${cold_start_ms:-unknown} ms"
 assert_text "YT Music DL" 20
 assert_text "Fetch link" 20
 screenshot "launch"
