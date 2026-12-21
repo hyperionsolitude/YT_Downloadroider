@@ -592,6 +592,16 @@ assert_text "Download 1 track" 20
 assert_text "Simultaneous downloads" 10
 screenshot "fetched"
 
+# --- select all / clear ---
+if has_text "Clear"; then
+  tap_text "Clear"
+  sleep 1
+  assert_text "Download 0 tracks" 10
+  tap_text "Select all"
+  sleep 1
+  assert_text "Download 1 track" 10
+fi
+
 # --- landscape layout (download panel must stay usable) ---
 log "checking landscape layout"
 ash "wm set-user-rotation lock 1" >/dev/null 2>&1 || true
