@@ -599,6 +599,10 @@ if tap_content_desc "Saved playlists"; then
   sleep 2
   assert_text "Saved playlists" 10
   screenshot "saved-playlists"
+  # Back must return to the main page instead of leaving the app.
+  ash "input keyevent 4" >/dev/null 2>&1 || true
+  sleep 1
+  assert_text "Fetch link" 10
 else
   log "WARN: could not locate Saved playlists icon; skipping screen assertion"
 fi

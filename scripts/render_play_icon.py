@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FOREGROUND = ROOT / "app/src/main/res/drawable/ic_launcher_foreground.xml"
 COLORS = ROOT / "app/src/main/res/values/colors.xml"
 OUT = ROOT / "docs/play/assets/play-icon-512.png"
+FEATURE_OUT = ROOT / "docs/play/assets/play-feature-graphic-1024x500.png"
 SIZE = 512
 SS = 4  # supersampling factor
 
@@ -187,7 +188,7 @@ def write_png(path, width, height, rgba):
     path.write_bytes(png)
 
 
-def main():
+def load_icon():
     colors = ET.parse(COLORS).getroot()
     bg = "#E53935"
     for color in colors.iter("color"):
@@ -205,16 +206,16 @@ def main():
                      float(group.attrib.get(ANDROID + "pivotY", pivot[1])))
         if group.tag.endswith("path"):
             paths.append(group.attrib[ANDROID + "pathData"])
+    return (r0, g0, b0), paths, scale, pivot
 
+
+def render_icon():
+    (r0, g0, b0), paths, scale, pivot = load_icon()
     big = SIZE * SS
     scale_factor = big / 108.0
     mask = bytearray(big * big)
     for d in paths:
         for sub in parse_path(d):
-            transformed = [
-                ((x - pivot[0]) * scale + pivot[0]) * scale_factor
-                for x, y in sub
-            ]
             pts = [(((x - pivot[0]) * scale + pivot[0]) * scale_factor,
                     ((y - pivot[1]) * scale + pivot[1]) * scale_factor) for x, y in sub]
             fill_polygon(mask, pts, big, big)
@@ -236,6 +237,51 @@ def main():
 
     write_png(OUT, SIZE, SIZE, rgba)
     print(f"wrote {OUT}")
+
+
+def render_feature():
+    """1024x500 Play feature graphic: brand gradient with the note centred."""
+    (r0, g0, b0), paths, scale, pivot = load_icon()
+    width, height, ss = 1024, 500, 2
+    big_w, big_h = width * ss, height * ss
+    scale_factor = (big_w * 0.42) / 108.0
+    cx, cy = big_w / 2, big_h / 2
+    mask = bytearray(big_w * big_h)
+    for d in paths:
+        for sub in parse_path(d):
+            pts = [
+                (cx + ((x - pivot[0]) * scale + pivot[0] - 54) * scale_factor,
+                 cy + ((y - pivot[1]) * scale + pivot[1] - 54) * scale_factor)
+                for x, y in sub
+            ]
+            fill_polygon(mask, pts, big_w, big_h)
+
+    rgba = bytearray(width * height * 4)
+    top = (229, 57, 53)
+    bottom = (140, 20, 20)
+    for y in range(height):
+        t = y / (height - 1)
+        base = tuple(int(top[k] + (bottom[k] - top[k]) * t) for k in range(3))
+        for x in range(width):
+            total = 0
+            for dy in range(ss):
+                row = (y * ss + dy) * big_w
+                for dx in range(ss):
+                    total += mask[row + x * ss + dx]
+            alpha = total // (ss * ss)
+            i = (y * width + x) * 4
+            if alpha:
+                rgba[i:i + 4] = bytes((255, 255, 255, alpha))
+            else:
+                rgba[i:i + 4] = bytes((*base, 255))
+
+    write_png(FEATURE_OUT, width, height, rgba)
+    print(f"wrote {FEATURE_OUT}")
+
+
+def main():
+    render_icon()
+    render_feature()
 
 
 if __name__ == "__main__":

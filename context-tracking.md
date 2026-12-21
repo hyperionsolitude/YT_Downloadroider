@@ -111,7 +111,24 @@
 - 2026-12-21 17:00+03: Investigated pause/resume bug report. Fixed FileDownloader single-download cancellation deleting partial temp (broke pause/resume byte resume); now keeps partial on cancel and relies on service stop-cleanup (`5fe1192`). Fixed MainActivity downloaded-marker refresh to run on pause and finished-count progress (preserve selection, no checking flicker). Full gate PASS. Not pushed (no explicit confirmation).
 - 2026-12-21 17:06+03: Preserved paused item progress on resume (`98f41f4`) and reset paused flag on service destroy + extended duration-match tests (`019d153`). Full gates PASS. Pushed verified commits to origin/main with user confirmation.
 - 2026-12-21 17:20+03: SAF publish now overwrites existing document in place to avoid delete-before-write loss (`482802d`); small test/doc/refactor batches (`4ff535b`, README/tracking). Consolidated download cancellation checks (`ec27a20`). Full gates PASS; pushed verified code commits.
+- 2026-12-21 18:45+03: Long-run session started (stop 2026-12-22 14:00+03), goal: Google Play readiness + optimization. CI run 50836741889 finished successfully and published `build-36-9682195` (versionCode 10 / 1.8), so no duplicate manual release.
+- 2026-12-21 18:46+03: Generated upload key outside the repo (`~/.android/ytmusicdl-upload.jks`, properties chmod 600); release signing config added (`f458ce4`). Play docs written (`c459ca4`) and in-app About/privacy dialog added (`169f85f`). Splash screen + 48dp rename touch target + `MainTopBar` extraction (`fbcf50c`); back handling on the library page and cancellable retry backoff (`c813e65`). Added upload-key-signed `play` build type (`83f74bc`), rendered the 512px Play listing icon (`008fb6b`), and extended the smoke script to check the About dialog and recover from signature mismatches (`72dc75a`). `bundlePlay` produced a signed `app-play.aab`; full gate green.
 - Known limitation: if app/process is killed while paused, in-memory DownloadService queue state is lost (temp files remain). User can reselect/restart; consider persisted queue state only if requested.
+
+## Play Readiness To-Do
+| Task | Status | Last state | Next action |
+|---|---|---|---|
+| Release/upload signing (keystore outside repo) | completed | Upload key at `~/.android/ytmusicdl-upload.jks`; `play` build type signed with it; `release` stays debug-signed for direct installs | Back up keystore/password |
+| AAB build (`bundlePlay`) + mapping upload docs | completed | `app/build/outputs/bundle/play/app-play.aab` verified signed; mapping at `outputs/mapping/play/mapping.txt` | Upload mapping with each Play version |
+| Privacy policy + Data safety + listing docs | completed | `docs/play/*` written; in-app About dialog links the policy | Publish privacy policy URL |
+| Permissions declarations rationale | completed | `docs/play/permissions-declarations.md` | Fill Play Console declaration |
+| Accessibility (content descriptions, touch targets) | in-progress | Icons mostly described; rename button fixed to 48dp | Continue audit (contrast, semantics) |
+| Edge-to-edge/splash/predictive back polish | completed | Splash screen added; BackHandler on library page; edge-to-edge already on | Device-verify |
+| Performance: recomposition, IO, wake lock | in-progress | Retry backoff now cancellable; wake lock renewal + FGS timeout pending | Implement and verify |
+| APK/AAB size optimization | pending | APK ~2.3MB, play AAB ~5.5MB | Inspect and trim |
+| Security hardening | pending | Basic manifest hardening | Audit intents, logging, pending intents, prefs |
+| More unit tests | pending | Matching/models covered | Add tests for changed logic |
+| Version bump + release | pending | 10 / 1.8 | Bump after code batches; ask before push |
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
