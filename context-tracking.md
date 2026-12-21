@@ -133,6 +133,7 @@
 - 2026-12-21 23:20+03: Added a manual "Recheck downloads" action next to the playlist name; opening a downloaded file now resolves the URI and MIME off the main thread. Device-verified on RMX2001: recheck kept the track recognized and tapping a downloaded row still opened the system player chooser. Smoke PASS.
 - 2026-12-21 23:15+03: Long-run session started (stop 2026-12-22 14:00+03), continuing features/audits/optimizations on v1.9. Only RMX2001 is connected (Android 11).
 - 2026-12-21 23:40+03: Added download-speed reporting (`FileDownloader.Progress` with bytes/s -> `ItemProgress.bytesPerSecond` -> UI) and the playlist owner line. Extracted the SAF/MediaStore publishing, cover and A/V mux code into `MediaPublisher` and the per-track queue body into `runTrack` (DownloadService back under detekt size/length limits); shared user agent in `Models`.
+- 2026-12-21 23:55+03: Added `androidResources.localeFilters` (English-only UI) - release APK 2.46MB -> 2.33MB. Smoke now stops a queue restored from an earlier run at launch and wakes the device on every dump retry (this device sleeps aggressively). RMX2001 smoke PASS.
 - Known limitation: restored queue entries expire after 24h and a user Stop/completion clears them; in-flight chunks still resume from `.parts`/`.single`.
 
 ## Play Readiness To-Do
