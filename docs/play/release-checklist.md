@@ -70,7 +70,9 @@ jarsigner -verify -verbose -certs app/build/outputs/bundle/play/app-play.aab
   property policy can reject or remove such apps even when the code is
   technically compliant. Present the app as a personal media tool, include the
   in-app note that users must only download content they have rights to, and
-  expect review questions.
+  expect review questions. A name/icon that does not imply YouTube
+  affiliation (the current "YT" name and generic note icon are borderline)
+  lowers the risk.
 - No tracking SDK means no "Data safety" complexity.
 
 ## Pre-upload verification
