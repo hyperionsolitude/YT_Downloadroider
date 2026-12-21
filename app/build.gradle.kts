@@ -87,6 +87,11 @@ android {
         disable += setOf("AppLinkWarning", "IntentFilterUniqueDataAttributes", "SelectedPhotoAccess")
     }
 
+    testOptions {
+        // FileDownloader logs on resume/retry; android.util.Log is a stub in JVM tests.
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         resources {
             excludes +=
