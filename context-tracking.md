@@ -109,6 +109,8 @@
 - 2026-12-21 16:40+03: Long-run session (stop 2026-12-22 02:35:19+03). checkout_directives: Agent_Instructions synced (45acb43, already up to date), skills linked (6 ok), ~/.claude/CLAUDE.md already matched. Installed latest release on SM_M346B2/DBY_W09 earlier. Added regression tests for download-match duration tolerance/title-token identity (`a2aaa21`); full gate PASS. No push (no explicit confirmation this session).
 - 2026-12-21 16:55+03: Improved DownloadHistory similarity fallback to retry full candidate pool when duration-filtered pool has no confident match (`170f7f6`); full gate PASS.
 - 2026-12-21 17:00+03: Investigated pause/resume bug report. Fixed FileDownloader single-download cancellation deleting partial temp (broke pause/resume byte resume); now keeps partial on cancel and relies on service stop-cleanup (`5fe1192`). Fixed MainActivity downloaded-marker refresh to run on pause and finished-count progress (preserve selection, no checking flicker). Full gate PASS. Not pushed (no explicit confirmation).
+- 2026-12-21 17:06+03: Preserved paused item progress on resume (`98f41f4`) and reset paused flag on service destroy + extended duration-match tests (`019d153`). Full gates PASS. Pushed verified commits to origin/main with user confirmation.
+- Known limitation: if app/process is killed while paused, in-memory DownloadService queue state is lost (temp files remain). User can reselect/restart; consider persisted queue state only if requested.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
