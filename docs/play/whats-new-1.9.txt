@@ -1,3 +1,3 @@
 Downloads: pause/resume keeps progress, stop clears only temp files, retries cancel instantly, and Android's background limit now pauses the queue instead of crashing. Tracks with the same name no longer overwrite each other. Existing-file detection works on Android 8/9 too.
 
-New: About dialog with privacy policy and open source licenses, splash screen, back navigation, translation-ready strings, a track filter, a landscape-friendly download panel, and faster parallel downloads.
+New: About dialog (privacy, licenses, theme), splash screen, back navigation, translation-ready strings, track filter, Wi-Fi-only downloads, landscape-friendly panel, faster parallel downloads.
