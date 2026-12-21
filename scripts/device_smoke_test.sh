@@ -263,9 +263,10 @@ screenshot() {
 }
 
 dump_ui() {
-  wake_device
   local ok=0
   for i in 1 2 3 4 5; do
+    # Keep waking: this device sleeps aggressively between dumps.
+    wake_device
     if ash "uiautomator dump /sdcard/__smoke_ui.xml" >/dev/null 2>&1; then
       adb_cmd pull /sdcard/__smoke_ui.xml "$ARTDIR/ui.xml" >/dev/null 2>&1 || true
       # reject empty/zero-bounds dumps
@@ -553,6 +554,13 @@ start_out="$(ash "am start -W -n $ACTIVITY" 2>&1)" || fail "failed to launch act
 cold_start_ms="$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/{print $2}' | tr -d '\r' | head -1)"
 log "cold start TotalTime: ${cold_start_ms:-unknown} ms"
 assert_text "YT Music DL" 20
+# A queue persisted by an earlier run is restored as paused; stop it so the
+# rest of the smoke starts from a clean download state.
+if has_text "Resume" && has_text "Stop"; then
+  log "stopping leftover restored queue"
+  tap_text "Stop" || true
+  sleep 2
+fi
 assert_text "Fetch link" 20
 screenshot "launch"
 
