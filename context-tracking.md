@@ -107,6 +107,7 @@
 - 2026-12-14 00:05+03: Simplified smoke wake sequence (removed menu/swipe-up flake) (`2ed2638`); bash -n + RMX2001 smoke PASS. Added selected-duration summary and predictive back (`4bbe33d`); gate + RMX2001 smoke PASS. Pushed verified commits.
 - 2026-12-14 01:15+03: Handled stale HTTP 416 resume ranges in FileDownloader (`e61f4be`) + ktlint formatting fixes; full gate + RMX2001 smoke PASS; pushed.
 - 2026-12-21 16:40+03: Long-run session (stop 2026-12-22 02:35:19+03). checkout_directives: Agent_Instructions synced (45acb43, already up to date), skills linked (6 ok), ~/.claude/CLAUDE.md already matched. Installed latest release on SM_M346B2/DBY_W09 earlier. Added regression tests for download-match duration tolerance/title-token identity (`a2aaa21`); full gate PASS. No push (no explicit confirmation this session).
+- 2026-12-21 16:55+03: Improved DownloadHistory similarity fallback to retry full candidate pool when duration-filtered pool has no confident match (`170f7f6`); full gate PASS.
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
