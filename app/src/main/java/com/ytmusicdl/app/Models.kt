@@ -69,6 +69,10 @@ data class ResolvedTrack(
     val audioUrl: String? = null,
 )
 
+/** User agent for YouTube media requests. */
+internal const val DEFAULT_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
 internal fun cleanArtist(name: String?): String {
     val n = (name ?: "").trim()
     return if (n.endsWith(" - Topic", ignoreCase = true)) {

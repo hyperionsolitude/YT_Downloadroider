@@ -35,6 +35,12 @@ object FileDownloader {
     private const val MAX_SINGLE_ATTEMPTS = 3
     private const val BUFFER_SIZE = 64 * 1024
 
+    /** Progress of one stream download: overall fraction and current speed. */
+    data class Progress(
+        val fraction: Float,
+        val bytesPerSecond: Long = 0L,
+    )
+
     private data class Chunk(
         val index: Int,
         val start: Long,
@@ -46,7 +52,7 @@ object FileDownloader {
     suspend fun download(
         url: String,
         destination: File,
-        onProgress: (Float) -> Unit,
+        onProgress: (Progress) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val total = probeLength(url)
         if (total >= MIN_SIZE_FOR_CHUNKING) {
@@ -71,7 +77,7 @@ object FileDownloader {
                 Request
                     .Builder()
                     .url(url)
-                    .header("User-Agent", USER_AGENT)
+                    .header("User-Agent", DEFAULT_USER_AGENT)
                     .header("Range", "bytes=0-0")
                     .build()
             MusicExtractor.http.newCall(request).execute().use { response ->
@@ -93,7 +99,7 @@ object FileDownloader {
         url: String,
         destination: File,
         total: Long,
-        onProgress: (Float) -> Unit,
+        onProgress: (Progress) -> Unit,
     ) = coroutineScope {
         val partDir = File(destination.parentFile, "${destination.name}.parts")
         val stamp = File(partDir, "total")
@@ -132,6 +138,12 @@ object FileDownloader {
             Log.d(TAG, "Resuming ${destination.name}: $resumed of $total bytes already on disk")
         }
         val written = AtomicLong(resumed)
+        val startedAt = System.nanoTime()
+
+        fun speedOf(bytes: Long): Long {
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+            return if (elapsedMs > 0) (bytes.coerceAtLeast(0) * 1000 / elapsedMs) else 0L
+        }
 
         fun reportProgress(delta: Long) {
             val value = written.addAndGet(delta).coerceIn(0, total)
@@ -139,11 +151,11 @@ object FileDownloader {
             val percent = (value * 100 / total).toInt()
             val previous = lastPercent.getAndUpdate { current -> max(current, percent) }
             if (percent != previous) {
-                onProgress((value.toFloat() / total).coerceIn(0f, 1f))
+                onProgress(Progress((value.toFloat() / total).coerceIn(0f, 1f), speedOf(value - resumed)))
             }
         }
 
-        if (resumed > 0) onProgress((resumed.toFloat() / total).coerceIn(0f, 1f))
+        if (resumed > 0) onProgress(Progress((resumed.toFloat() / total).coerceIn(0f, 1f)))
 
         // On cancellation/failure the chunk files stay on disk so the next run can resume.
         chunks
@@ -167,7 +179,7 @@ object FileDownloader {
         }
 
         partDir.deleteRecursively()
-        onProgress(1f)
+        onProgress(Progress(1f, speedOf(total - resumed)))
     }
 
     @Suppress("NestedBlockDepth", "ThrowsCount")
@@ -194,7 +206,7 @@ object FileDownloader {
                     Request
                         .Builder()
                         .url(url)
-                        .header("User-Agent", USER_AGENT)
+                        .header("User-Agent", DEFAULT_USER_AGENT)
                         .header("Range", "bytes=$rangeStart-${chunk.end}")
                         .build()
 
@@ -238,13 +250,15 @@ object FileDownloader {
         }
     }
 
-    @Suppress("NestedBlockDepth", "ThrowsCount")
+    @Suppress("NestedBlockDepth", "ThrowsCount", "CyclomaticComplexMethod")
     private suspend fun downloadSingle(
         url: String,
         destination: File,
         expectedTotal: Long,
-        onProgress: (Float) -> Unit,
+        onProgress: (Progress) -> Unit,
     ) {
+        val startedAt = System.nanoTime()
+        var sessionBytes = 0L
         // Keep partial data so transient resets can resume if the server supports ranges.
         val temp = File(destination.parentFile, "${destination.name}.single")
         var knownTotal = expectedTotal.takeIf { it > 0 } ?: -1L
@@ -258,7 +272,7 @@ object FileDownloader {
                     Request
                         .Builder()
                         .url(url)
-                        .header("User-Agent", USER_AGENT)
+                        .header("User-Agent", DEFAULT_USER_AGENT)
                         .apply {
                             if (canResume) header("Range", "bytes=$have-${knownTotal - 1}")
                         }.build()
@@ -306,8 +320,13 @@ object FileDownloader {
                             val buffer = ByteArray(BUFFER_SIZE)
                             var written = startOffset
                             var lastPercent = -1
+
+                            fun speed(): Long {
+                                val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+                                return if (elapsedMs > 0) (sessionBytes * 1000 / elapsedMs) else 0L
+                            }
                             if (knownTotal > 0 && written > 0) {
-                                onProgress((written.toFloat() / knownTotal).coerceIn(0f, 1f))
+                                onProgress(Progress((written.toFloat() / knownTotal).coerceIn(0f, 1f), speed()))
                             }
                             while (true) {
                                 val read = input.read(buffer)
@@ -315,11 +334,12 @@ object FileDownloader {
                                 output.write(buffer, 0, read)
                                 written += read
                                 writtenThisAttempt += read
+                                sessionBytes += read
                                 if (knownTotal > 0) {
                                     val percent = (written * 100 / knownTotal).toInt()
                                     if (percent != lastPercent) {
                                         lastPercent = percent
-                                        onProgress((written.toFloat() / knownTotal).coerceIn(0f, 1f))
+                                        onProgress(Progress((written.toFloat() / knownTotal).coerceIn(0f, 1f), speed()))
                                     }
                                 }
                             }
@@ -336,7 +356,7 @@ object FileDownloader {
                     temp.copyTo(destination, overwrite = true)
                     temp.delete()
                 }
-                onProgress(1f)
+                onProgress(Progress(1f))
                 return
             } catch (t: Throwable) {
                 if (t is CancellationException) {
@@ -359,7 +379,4 @@ object FileDownloader {
     ) = File(dir, "$CHUNK_PREFIX$index")
 
     private const val CHUNK_PREFIX = "chunk_"
-
-    private const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 }

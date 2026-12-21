@@ -41,13 +41,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -1053,7 +1053,7 @@ private fun TrackListSection(
                 )
                 Box {
                     IconButton(onClick = { showSortMenu = true }) {
-                        Icon(Icons.Default.List, contentDescription = stringResource(R.string.action_sort))
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = stringResource(R.string.action_sort))
                     }
                     DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                         SortMode.entries.forEach { sort ->
@@ -1453,6 +1453,7 @@ private fun DownloadRunningControls(
 ) {
     val statusLabel = stringResource(if (download.paused) R.string.status_paused else R.string.status_downloading)
     val failed = download.items.values.count { it.status == DownloadService.Status.FAILED }
+    val speed = download.items.values.sumOf { if (it.status == DownloadService.Status.RUNNING) it.bytesPerSecond else 0L }
     Text(
         text =
             when {
@@ -1496,6 +1497,14 @@ private fun DownloadRunningControls(
             }
         },
     )
+    if (!download.paused && speed > 0) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.progress_speed, formatBytes(speed)),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     if (!download.paused) {
         val etaMs =
             estimateRemainingMs(

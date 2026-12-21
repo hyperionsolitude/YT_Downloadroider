@@ -72,11 +72,12 @@ class FileDownloaderTest {
     fun chunkedDownload_writesCompleteFileAndRemovesParts() =
         runBlocking {
             val destination = File(temp.root, "track.m4a")
-            var lastProgress = 0f
+            var lastProgress = FileDownloader.Progress(0f)
             FileDownloader.download(url(), destination) { lastProgress = it }
 
             assertArrayEquals(payload, destination.readBytes())
-            assertEquals(1f, lastProgress, 0.0001f)
+            assertEquals(1f, lastProgress.fraction, 0.0001f)
+            assertTrue(lastProgress.bytesPerSecond >= 0L)
             assertFalse(File(temp.root, "track.m4a.parts").exists())
             // Probe + at least two parallel chunk requests.
             assertTrue(rangeRequests.count { it.startsWith("bytes=") } >= 3)
