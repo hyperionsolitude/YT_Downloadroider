@@ -340,6 +340,36 @@ tap_text_contains() {
   log "tap contains '$1' at $coords"
   ash "input tap $coords" >/dev/null
 }
+tap_content_desc() {
+  dump_ui
+  local desc="$1" coords
+  coords="$(python3 - "$ARTDIR/ui.xml" "$desc" <<'PYDESC'
+import sys, re, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+target = sys.argv[2]
+def walk(n, ps):
+    yield n, ps
+    for c in n:
+        yield from walk(c, ps+[n])
+def center(bounds):
+    m = re.findall(r'\d+', bounds or '')
+    if len(m) != 4: return None
+    l, t, r, b = map(int, m)
+    return ((l+r)//2, (t+b)//2)
+for n, ps in walk(root, []):
+    if (n.attrib.get('content-desc') or '') == target:
+        for p in reversed(ps+[n]):
+            if p.attrib.get('clickable') == 'true':
+                c = center(p.attrib.get('bounds'))
+                if c: print(f"{c[0]} {c[1]}"); raise SystemExit(0)
+        c = center(n.attrib.get('bounds'))
+        if c: print(f"{c[0]} {c[1]}"); raise SystemExit(0)
+raise SystemExit(1)
+PYDESC
+)" || return 1
+  log "tap content-desc '$desc' at $coords"
+  ash "input tap $coords" >/dev/null
+}
 
 wait_for_text() {
   local text="$1" timeout_s="${2:-30}" start now
@@ -390,11 +420,22 @@ install_apk() {
   local apk="$1"
   log "installing $apk"
   wake_device
-  local rc=0
-  if [[ -n "$SERIAL" ]]; then
-    run_with_timeout 180 adb -s "$SERIAL" install -r -d "$apk" || rc=$?
-  else
-    run_with_timeout 180 adb install -r -d "$apk" || rc=$?
+  local rc=0 out=""
+  _adb_install() {
+    if [[ -n "$SERIAL" ]]; then
+      run_with_timeout 180 adb -s "$SERIAL" install -r -d "$apk"
+    else
+      run_with_timeout 180 adb install -r -d "$apk"
+    fi
+  }
+  out="$(_adb_install 2>&1)" || rc=$?
+  printf '%s\n' "$out"
+  if [[ "$rc" != "0" ]] && printf '%s' "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE'; then
+    log "installed app has a different signature; uninstalling test app and reinstalling"
+    adb_cmd uninstall "$PKG" >/dev/null 2>&1 || true
+    rc=0
+    out="$(_adb_install 2>&1)" || rc=$?
+    printf '%s\n' "$out"
   fi
   if [[ "$rc" != "0" ]]; then
     log "install failed (rc=$rc), retrying once after adb reconnect"
@@ -402,11 +443,7 @@ install_apk() {
     adb_cmd start-server >/dev/null 2>&1 || true
     sleep 2
     wake_device
-    if [[ -n "$SERIAL" ]]; then
-      adb -s "$SERIAL" install -r -d "$apk" || fail "adb install failed"
-    else
-      adb install -r -d "$apk" || fail "adb install failed"
-    fi
+    _adb_install || fail "adb install failed"
   fi
 }
 
@@ -474,6 +511,18 @@ ash "am start -n $ACTIVITY" >/dev/null 2>&1 || fail "failed to launch activity"
 assert_text "YT Music DL" 20
 assert_text "Fetch link" 20
 screenshot "launch"
+
+# --- About/privacy entry ---
+if tap_content_desc "About and privacy"; then
+  sleep 1
+  assert_text "About YT Music DL" 10
+  assert_text "Privacy policy" 10
+  screenshot "about"
+  try_tap_text "Close" || ash "input keyevent 4" >/dev/null 2>&1 || true
+  sleep 1
+else
+  fail "About/privacy action not found"
+fi
 
 # --- fetch a real video (network/YouTube dependency) ---
 log "fetching test URL: $TEST_URL"
@@ -545,35 +594,8 @@ if has_text "Saved playlists" && ! has_text "Fetch link"; then
   ash "input keyevent 4" >/dev/null 2>&1 || true
   sleep 1
 fi
-# Open saved playlists via top-bar icon content-desc if present; fallback by textless icon is not possible.
-# The icon has content-desc "Saved playlists".
-dump_ui
-coords="$(python3 - "$ARTDIR/ui.xml" <<'PY'
-import sys, xml.etree.ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
-def walk(n, ps):
-    yield n, ps
-    for c in n:
-        yield from walk(c, ps+[n])
-def center(bounds):
-    import re
-    m=re.findall(r'\d+', bounds or '')
-    if len(m)!=4: return None
-    l,t,r,b=map(int,m); return ((l+r)//2,(t+b)//2)
-for n,ps in walk(root,[]):
-    if (n.attrib.get('content-desc') or '') == 'Saved playlists':
-        for p in reversed(ps+[n]):
-            if p.attrib.get('clickable')=='true':
-                c=center(p.attrib.get('bounds'))
-                if c: print(f"{c[0]} {c[1]}"); raise SystemExit(0)
-        c=center(n.attrib.get('bounds'))
-        if c: print(f"{c[0]} {c[1]}"); raise SystemExit(0)
-raise SystemExit(1)
-PY
-)" || true
-if [[ -n "$coords" ]]; then
-  log "open Saved playlists at $coords"
-  ash "input tap $coords" >/dev/null
+# Open saved playlists via top-bar icon content-desc.
+if tap_content_desc "Saved playlists"; then
   sleep 2
   assert_text "Saved playlists" 10
   screenshot "saved-playlists"
