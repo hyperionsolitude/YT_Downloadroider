@@ -112,6 +112,22 @@ internal fun mediaCodecFlags(sampleFlags: Int): Int {
     return flags
 }
 
+/** First free variant of [base] ("name (1).ext", "name (2).ext", ...) not in [taken]. */
+internal fun uniqueFileName(
+    base: String,
+    taken: Set<String>,
+): String {
+    if (base !in taken) return base
+    val stem = base.substringBeforeLast('.', base)
+    val extension = base.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+    var index = 1
+    while (true) {
+        val candidate = "$stem ($index)$extension"
+        if (candidate !in taken) return candidate
+        index++
+    }
+}
+
 /**
  * Canonical form used only for comparing file names that came from different metadata
  * fetches. Saved file names are left untouched; this only affects recognition.

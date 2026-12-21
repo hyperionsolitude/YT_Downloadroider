@@ -14,8 +14,8 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
-# Keep app model/data classes used by JSON parsing.
--keep class com.ytmusicdl.app.** { *; }
+# App classes need no keep rules: manifest components are kept automatically
+# and the app parses JSON manually (no reflection on its own models).
 
 # Rhino optional JDK dynalink (Java 9+), not present on Android.
 -dontwarn jdk.dynalink.**

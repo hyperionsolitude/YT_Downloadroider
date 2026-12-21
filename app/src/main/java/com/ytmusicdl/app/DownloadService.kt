@@ -93,6 +93,10 @@ class DownloadService : Service() {
         private const val NOTIFICATION_ID = 42
         private const val MAX_COVER_SIDE = 1000
         private const val MAX_ATTEMPTS = 3
+
+        // Binder transactions are capped at ~1MB; very large playlists fall back
+        // to the in-process lastTracks copy instead of passing tracks in the intent.
+        private const val MAX_INTENT_TRACKS_CHARS = 400_000
         private const val STALE_CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
@@ -120,10 +124,11 @@ class DownloadService : Service() {
             lastPlaylistName = playlistName
             lastMode = mode
             lastVideoQuality = videoQuality
+            val encoded = encodeTracks(tracks)
             val intent =
                 Intent(context, DownloadService::class.java).apply {
                     action = ACTION_START
-                    putExtra(EXTRA_TRACKS, encodeTracks(tracks))
+                    if (encoded.length <= MAX_INTENT_TRACKS_CHARS) putExtra(EXTRA_TRACKS, encoded)
                     putExtra(EXTRA_PLAYLIST_NAME, playlistName)
                     putExtra(EXTRA_MODE, mode.name)
                     putExtra(EXTRA_VIDEO_QUALITY, videoQuality)
@@ -139,10 +144,11 @@ class DownloadService : Service() {
         }
 
         fun resume(context: Context) {
+            val encoded = encodeTracks(lastTracks)
             val intent =
                 Intent(context, DownloadService::class.java).apply {
                     action = ACTION_RESUME
-                    putExtra(EXTRA_TRACKS, encodeTracks(lastTracks))
+                    if (encoded.length <= MAX_INTENT_TRACKS_CHARS) putExtra(EXTRA_TRACKS, encoded)
                     putExtra(EXTRA_PLAYLIST_NAME, lastPlaylistName)
                     putExtra(EXTRA_MODE, lastMode.name)
                     putExtra(EXTRA_VIDEO_QUALITY, lastVideoQuality)
@@ -252,7 +258,8 @@ class DownloadService : Service() {
         intent: Intent,
         resume: Boolean,
     ) {
-        val tracks = decodeTracks(intent.getStringExtra(EXTRA_TRACKS)).ifEmpty { if (resume) lastTracks else emptyList() }
+        // lastTracks is the in-process fallback for oversized or missing extras.
+        val tracks = decodeTracks(intent.getStringExtra(EXTRA_TRACKS)).ifEmpty { lastTracks }
         if (tracks.isEmpty()) {
             _state.update { it.copy(running = false, paused = false, current = null) }
             releaseWakeLock()
@@ -369,6 +376,46 @@ class DownloadService : Service() {
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    /**
+     * Android 15+ caps dataSync foreground services at 6 hours per day. Pause the
+     * queue gracefully instead of letting the system crash the app; the user can
+     * resume later.
+     */
+    override fun onTimeout(
+        startId: Int,
+        fgsType: Int,
+    ) {
+        Log.w(TAG, "Foreground service timeout (type=$fgsType); pausing queue")
+        pausedByUser = true
+        worker?.cancel()
+        runCatching { MusicExtractor.http.dispatcher.cancelAll() }
+        _state.update { state ->
+            state.copy(
+                running = true,
+                paused = true,
+                current = null,
+                items =
+                    state.items.mapValues { (_, item) ->
+                        if (item.status == Status.RUNNING || item.status == Status.QUEUED) {
+                            item.copy(status = Status.PAUSED, message = "Paused")
+                        } else {
+                            item
+                        }
+                    },
+            )
+        }
+        releaseWakeLock()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        publishNotification(
+            text = "Paused by Android after the background time limit - open the app to resume",
+            progress = overallPercent(_state.value.total),
+            indeterminate = false,
+            ongoing = false,
+            force = true,
+        )
+        stopSelf(startId)
     }
 
     private fun cleanupTempFiles(tracks: List<Track>) {
@@ -493,6 +540,8 @@ class DownloadService : Service() {
                         async {
                             gate.withPermit {
                                 active.incrementAndGet()
+                                // The wake lock has a safety timeout; renew it for long queues.
+                                acquireWakeLock()
                                 setItem(track.videoId, ItemProgress(Status.RUNNING, 0f, mode = mode))
                                 _state.update { it.copy(current = track.title) }
                                 notifyProgress(force = true)
@@ -666,12 +715,12 @@ class DownloadService : Service() {
                 onProgress(0.95f)
                 if (!ok || !muxed.exists()) throw IOException("Could not mux video and audio streams")
                 checkCanceled()
-                publishedName = publishFile(muxed, fileName, extension, playlistName, true)
+                publishedName = publishFile(muxed, fileName, extension, playlistName, true, track.videoId, mode)
             } else {
                 FileDownloader.download(resolved.mediaUrl, raw, onProgress)
                 checkCanceled()
                 if (resolved.isVideo) {
-                    publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
+                    publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo, track.videoId, mode)
                 } else if (extension == "m4a") {
                     val cover =
                         runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
@@ -680,14 +729,14 @@ class DownloadService : Service() {
                     checkCanceled()
                     publishedName =
                         if (taggedOk && tagged.exists()) {
-                            publishFile(tagged, fileName, extension, playlistName, false)
+                            publishFile(tagged, fileName, extension, playlistName, false, track.videoId, mode)
                         } else {
                             Log.w(TAG, "Publishing ${track.title} without embedded tags")
-                            publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
+                            publishFile(raw, fileName, extension, playlistName, resolved.isVideo, track.videoId, mode)
                         }
                 } else {
                     Log.w(TAG, "Track ${track.title} only has a WebM stream; saving without tags")
-                    publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
+                    publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo, track.videoId, mode)
                 }
             }
 
@@ -770,6 +819,8 @@ class DownloadService : Service() {
         extension: String,
         playlistName: String?,
         isVideo: Boolean,
+        videoId: String,
+        mode: DownloadMode,
     ): String {
         val mimeType =
             when {
@@ -783,10 +834,10 @@ class DownloadService : Service() {
 
         val tree = DownloadSettings.treeUri(this)
         if (tree != null) {
-            publishToTree(tree, temp, fileName, mimeType, folder)?.let { return it }
+            publishToTree(tree, temp, fileName, mimeType, folder, videoId, mode)?.let { return it }
         }
 
-        return publishToMediaStore(temp, fileName, mimeType, folder, isVideo) ?: fileName
+        return publishToMediaStore(temp, fileName, mimeType, folder, isVideo, videoId, mode) ?: fileName
     }
 
     private fun publishToTree(
@@ -795,6 +846,8 @@ class DownloadService : Service() {
         fileName: String,
         mimeType: String,
         folderName: String?,
+        videoId: String,
+        mode: DownloadMode,
     ): String? =
         runCatching {
             val root = DocumentFile.fromTreeUri(this, tree) ?: return@runCatching null
@@ -808,7 +861,18 @@ class DownloadService : Service() {
                 }
 
             val existing = folder.findFile(fileName)
-            val document = existing ?: folder.createFile(mimeType, fileName) ?: return@runCatching null
+            // Only overwrite a file that belongs to this track; otherwise pick a free name
+            // so two tracks with the same artist/title cannot destroy each other.
+            val targetName =
+                if (existing != null && DownloadHistory.ownerOf(this, fileName, mode) != videoId) {
+                    uniqueFileName(fileName, folder.listFiles().mapNotNull { it.name }.toSet())
+                } else {
+                    fileName
+                }
+            val document =
+                existing?.takeIf { targetName == fileName }
+                    ?: folder.createFile(mimeType, targetName)
+                    ?: return@runCatching null
             val written =
                 runCatching {
                     contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
@@ -844,6 +908,8 @@ class DownloadService : Service() {
         mimeType: String,
         folderName: String?,
         isVideo: Boolean,
+        videoId: String,
+        mode: DownloadMode,
     ): String? {
         // MediaStore only allows video under Movies, so keep video in its own root.
         val rootDir = if (isVideo) "Movies" else DownloadSettings.DEFAULT_ROOT
@@ -864,13 +930,16 @@ class DownloadService : Service() {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
             val resolver = contentResolver
-            // Avoid "name (1).m4a" duplicates when a previous run left the file behind.
-            runCatching {
-                resolver.delete(
-                    collection,
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
-                    arrayOf(storedPath, fileName),
-                )
+            // Overwrite only this track's previous file. Unknown files with the same
+            // name are left alone and MediaStore renames the new one.
+            if (DownloadHistory.ownerOf(this, fileName, mode) == videoId) {
+                runCatching {
+                    resolver.delete(
+                        collection,
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                        arrayOf(storedPath, fileName),
+                    )
+                }
             }
             val uri: Uri =
                 resolver.insert(collection, values)
@@ -906,7 +975,14 @@ class DownloadService : Service() {
                 )
             val targetDir = if (folderName == null) rootDir else File(rootDir, folderName)
             targetDir.apply { if (!exists()) mkdirs() }
-            val target = File(targetDir, fileName)
+            val existingOwner = DownloadHistory.ownerOf(this, fileName, mode)
+            val targetName =
+                if (File(targetDir, fileName).exists() && existingOwner != videoId) {
+                    uniqueFileName(fileName, targetDir.list()?.toSet().orEmpty())
+                } else {
+                    fileName
+                }
+            val target = File(targetDir, targetName)
             temp.copyTo(target, overwrite = true)
             MediaScannerConnection.scanFile(
                 this,
@@ -1083,16 +1159,18 @@ class DownloadService : Service() {
         return builder.build()
     }
 
+    @Synchronized
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(PowerManager::class.java) ?: return
         wakeLock =
             pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YtMusicDL:DownloadService").apply {
                 setReferenceCounted(false)
-                runCatching { acquire(2 * 60 * 60 * 1000L) } // safety cap: 2h
+                runCatching { acquire(2 * 60 * 60 * 1000L) } // safety cap: renewed per track
             }
     }
 
+    @Synchronized
     private fun releaseWakeLock() {
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()

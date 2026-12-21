@@ -103,6 +103,8 @@ class MainViewModel(
                             error = if (result.tracks.isEmpty()) "No playable tracks found" else null,
                         )
                     }
+                    // A newer fetch/refresh supersedes this scan; never apply stale results.
+                    val seq = ++refreshSeq
                     val downloaded =
                         withContext(Dispatchers.IO) {
                             runCatching {
@@ -114,6 +116,7 @@ class MainViewModel(
                                 )
                             }.getOrDefault(emptySet())
                         }
+                    if (seq != refreshSeq) return@launch
                     _ui.update {
                         it.copy(
                             checkingDownloads = false,
@@ -205,7 +208,6 @@ class MainViewModel(
                     }.getOrDefault(emptySet())
                 }
             if (seq != refreshSeq) {
-                if (showChecking) _ui.update { it.copy(checkingDownloads = false) }
                 return@launch
             }
             _ui.update { current ->
@@ -219,7 +221,8 @@ class MainViewModel(
                             .toSet()
                     }
                 current.copy(
-                    checkingDownloads = if (showChecking) false else current.checkingDownloads,
+                    // This scan superseded any other one, so no scan is pending now.
+                    checkingDownloads = false,
                     downloaded = downloaded,
                     selected = nextSelected,
                 )

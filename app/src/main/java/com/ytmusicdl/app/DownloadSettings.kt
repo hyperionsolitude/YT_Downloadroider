@@ -155,8 +155,11 @@ object DownloadSettings {
                 } else {
                     "/storage/$volume"
                 }
-            val path = File(root, relative)
-            if (path.exists()) path.absolutePath else null
+            // Reject doc ids that would escape the storage root via "..".
+            val rootDir = File(root).canonicalFile
+            val path = File(rootDir, relative).canonicalFile
+            val insideRoot = path == rootDir || path.path.startsWith(rootDir.path + File.separator)
+            if (insideRoot && path.exists()) path.absolutePath else null
         }.getOrNull()
     }
 

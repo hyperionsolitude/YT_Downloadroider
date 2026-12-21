@@ -1,11 +1,14 @@
 package com.ytmusicdl.app
 
 import android.content.Context
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
+import java.io.File
 
 /**
  * Remembers which tracks were published successfully and checks whether their
@@ -109,6 +112,19 @@ object DownloadHistory {
             writeEntries(context, entries)
         }.onFailure { Log.w(TAG, "Could not record downloaded file $fileName", it) }
     }
+
+    /** Video id that recorded [fileName] for [mode], if any (used to avoid overwriting other tracks). */
+    @Synchronized
+    fun ownerOf(
+        context: Context,
+        fileName: String,
+        mode: DownloadMode,
+    ): String? =
+        readEntries(context)
+            .entries
+            .firstOrNull { (_, entry) -> entry.mode == mode && entry.fileName == fileName }
+            ?.key
+            ?.let { key -> key.substringBeforeLast(':', key) }
 
     /** Stores many discoveries with one preference commit instead of one write per track. */
     @Synchronized
@@ -521,12 +537,30 @@ object DownloadHistory {
         }
 
         val names = mutableSetOf<String>()
+        val selection = StringBuilder()
+        val args = mutableListOf<String>()
+
+        @Suppress("DEPRECATION")
+        val storageRoot = Environment.getExternalStorageDirectory().absolutePath
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            mediaRoots().forEach { root ->
+                if (selection.isNotEmpty()) selection.append(" OR ")
+                selection.append("${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?")
+                args += "$root/%"
+            }
+        } else {
+            mediaRoots().forEach { root ->
+                if (selection.isNotEmpty()) selection.append(" OR ")
+                selection.append("${MediaStore.MediaColumns.DATA} LIKE ?")
+                args += "$storageRoot/$root/%"
+            }
+        }
         context.contentResolver
             .query(
                 MediaStore.Files.getContentUri("external"),
                 arrayOf(MediaStore.Files.FileColumns.DISPLAY_NAME),
-                null,
-                null,
+                selection.toString(),
+                args.toTypedArray(),
                 null,
             )?.use { cursor ->
                 val column = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
@@ -534,6 +568,9 @@ object DownloadHistory {
             }
         return names
     }
+
+    /** Shared-storage media roots the app writes to. */
+    private fun mediaRoots(): List<String> = listOf(DownloadSettings.DEFAULT_ROOT, Environment.DIRECTORY_MOVIES)
 
     private fun namesInDestination(
         context: Context,
@@ -552,23 +589,36 @@ object DownloadHistory {
         }
 
         val items = linkedMapOf<String, Long?>()
-        val root = if (mode == DownloadMode.VIDEO) "Movies" else DownloadSettings.DEFAULT_ROOT
-        val relativePath = if (folder == null) "$root/" else "$root/$folder/"
+        val root = if (mode == DownloadMode.VIDEO) Environment.DIRECTORY_MOVIES else DownloadSettings.DEFAULT_ROOT
         val projection =
             arrayOf(
                 MediaStore.Files.FileColumns.DISPLAY_NAME,
                 MediaStore.Files.FileColumns.DURATION,
             )
-        val selection = "${MediaStore.Files.FileColumns.RELATIVE_PATH} = ?"
-        val args = arrayOf(relativePath)
-        context.contentResolver
-            .query(
-                MediaStore.Files.getContentUri("external"),
-                projection,
-                selection,
-                args,
-                null,
-            )?.use { cursor ->
+        val resolver = context.contentResolver
+        val cursor =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                resolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    projection,
+                    "${MediaStore.Files.FileColumns.RELATIVE_PATH} = ?",
+                    arrayOf(if (folder == null) "$root/" else "$root/$folder/"),
+                    null,
+                )
+            } else {
+                // RELATIVE_PATH only exists on Android 10+; older versions filter by path.
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(root), folder.orEmpty())
+                resolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    projection,
+                    "${MediaStore.MediaColumns.DATA} LIKE ?",
+                    arrayOf("${dir.absolutePath}/%"),
+                    null,
+                )
+            }
+        cursor
+            ?.use { cursor ->
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
                 val durCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DURATION)
                 while (cursor.moveToNext()) {

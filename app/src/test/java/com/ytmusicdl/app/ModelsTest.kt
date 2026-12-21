@@ -62,6 +62,14 @@ class ModelsTest {
     }
 
     @Test
+    fun canonicalName_decodesQuotedAndBracketEntities() {
+        assertEquals("he said \"hi\"", canonicalName("he said &quot;hi&quot;"))
+        assertEquals("it's fine", canonicalName("it&#39;s fine"))
+        assertEquals("it's fine", canonicalName("it&apos;s fine"))
+        assertEquals("<tag>", canonicalName("&lt;tag&gt;"))
+    }
+
+    @Test
     fun canonicalName_normalizesUnicodeSeparators() {
         assertEquals("bay city", canonicalName("BAY\u3000CITY"))
         assertEquals("two words", canonicalName("two\u00a0words"))
@@ -97,6 +105,7 @@ class ModelsTest {
         assertTrue(looksLikeYouTubeUrl("https://WWW.YOUTUBE.COM/watch?v=abc"))
         assertFalse(looksLikeYouTubeUrl("https://example.com/watch?v=abc"))
         assertFalse(looksLikeYouTubeUrl("https://notyoutube.com/watch?v=abc"))
+        assertFalse(looksLikeYouTubeUrl("https://youtube.com.evil.com/watch?v=abc"))
         assertFalse(looksLikeYouTubeUrl("file://youtube.com/watch?v=abc"))
     }
 
@@ -123,5 +132,13 @@ class ModelsTest {
             extractYouTubeUrl("http://www.youtube.com/watch?v=abc123"),
         )
         assertNull(extractYouTubeUrl("no link here"))
+    }
+
+    @Test
+    fun extractYouTubeUrl_skipsNonYouTubeLinks() {
+        assertEquals(
+            "https://youtu.be/second",
+            extractYouTubeUrl("first https://example.com/a then https://youtu.be/second"),
+        )
     }
 }
