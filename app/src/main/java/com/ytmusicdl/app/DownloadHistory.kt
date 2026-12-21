@@ -150,13 +150,16 @@ object DownloadHistory {
     @Synchronized
     fun pruneMissing(context: Context) {
         runCatching {
+            // Check the history first: a fresh install has nothing to prune and
+            // should not pay for a full destination scan at startup.
+            val entries = readEntries(context)
+            if (entries.isEmpty()) return
             val allNames = allNamesInDestination(context)
             if (allNames.isEmpty()) {
                 Log.d(TAG, "Skipping history cleanup: destination scan returned no files")
                 return
             }
             val keys = allNames.map { canonicalName(it) }.toSet()
-            val entries = readEntries(context)
             val kept =
                 entries.filter { (_, entry) ->
                     entry.fileName in allNames || canonicalName(entry.fileName) in keys
