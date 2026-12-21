@@ -104,7 +104,9 @@ import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -553,15 +555,32 @@ private fun MainScreen(
                                     mode = state.downloadMode,
                                     onToggle = viewModel::toggle,
                                     onOpen = { track ->
-                                        val opened =
-                                            openDownloadedFile(
-                                                context,
-                                                track,
-                                                state.playlistName,
-                                                state.downloadMode,
-                                            )
-                                        if (!opened) {
-                                            scope.launch { snackbarHostState.showSnackbar(openFailedMessage) }
+                                        scope.launch {
+                                            val uri =
+                                                withContext(Dispatchers.IO) {
+                                                    DownloadHistory.resolveFileUri(
+                                                        context,
+                                                        track.videoId,
+                                                        state.downloadMode,
+                                                        state.playlistName,
+                                                    )
+                                                }
+                                            if (uri == null) {
+                                                snackbarHostState.showSnackbar(openFailedMessage)
+                                                return@launch
+                                            }
+                                            val mime =
+                                                withContext(Dispatchers.IO) {
+                                                    context.contentResolver.getType(uri) ?: "*/*"
+                                                }
+                                            val intent =
+                                                Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(uri, mime)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                            if (runCatching { context.startActivity(intent) }.isFailure) {
+                                                snackbarHostState.showSnackbar(openFailedMessage)
+                                            }
                                         }
                                     },
                                 )
@@ -1502,21 +1521,4 @@ private fun DownloadRunningControls(
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-/** Opens a published file with the system player; false when it cannot be resolved. */
-private fun openDownloadedFile(
-    context: Context,
-    track: Track,
-    playlistName: String?,
-    mode: DownloadMode,
-): Boolean {
-    val uri = DownloadHistory.resolveFileUri(context, track.videoId, mode, playlistName) ?: return false
-    val mime = context.contentResolver.getType(uri) ?: "*/*"
-    val intent =
-        Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    return runCatching { context.startActivity(intent) }.isSuccess
 }
