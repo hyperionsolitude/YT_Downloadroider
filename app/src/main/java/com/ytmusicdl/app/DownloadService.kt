@@ -593,7 +593,7 @@ class DownloadService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                if (pausedByUser || stoppedByUser) throw CancellationException("Download canceled by user", t)
+                checkCanceled(t)
                 lastError = t
                 Log.w(TAG, "Attempt ${attempt + 1} failed for ${track.title}", t)
                 val unavailable =
@@ -661,11 +661,11 @@ class DownloadService : Service() {
                 val ok = muxVideoAudio(raw, rawAudio, muxed)
                 onProgress(0.95f)
                 if (!ok || !muxed.exists()) throw IOException("Could not mux video and audio streams")
-                if (stoppedByUser || pausedByUser) throw CancellationException("Download canceled by user")
+                checkCanceled()
                 publishedName = publishFile(muxed, fileName, extension, playlistName, true)
             } else {
                 FileDownloader.download(resolved.mediaUrl, raw, onProgress)
-                if (stoppedByUser || pausedByUser) throw CancellationException("Download canceled by user")
+                checkCanceled()
                 if (resolved.isVideo) {
                     publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo)
                 } else if (extension == "m4a") {
@@ -673,7 +673,7 @@ class DownloadService : Service() {
                         runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
                             .getOrNull()
                     val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
-                    if (stoppedByUser || pausedByUser) throw CancellationException("Download canceled by user")
+                    checkCanceled()
                     publishedName =
                         if (taggedOk && tagged.exists()) {
                             publishFile(tagged, fileName, extension, playlistName, false)
