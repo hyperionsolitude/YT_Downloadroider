@@ -593,11 +593,17 @@ object DownloadHistory {
 
         val items = linkedMapOf<String, Long?>()
         val root = if (mode == DownloadMode.VIDEO) Environment.DIRECTORY_MOVIES else DownloadSettings.DEFAULT_ROOT
+        // DURATION is not guaranteed on the files table before Android 10; the
+        // parser already tolerates a missing column.
         val projection =
-            arrayOf(
-                MediaStore.Files.FileColumns.DISPLAY_NAME,
-                MediaStore.Files.FileColumns.DURATION,
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                arrayOf(
+                    MediaStore.Files.FileColumns.DISPLAY_NAME,
+                    MediaStore.Files.FileColumns.DURATION,
+                )
+            } else {
+                arrayOf(MediaStore.Files.FileColumns.DISPLAY_NAME)
+            }
         val resolver = context.contentResolver
         val cursor =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

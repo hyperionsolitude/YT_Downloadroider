@@ -21,6 +21,8 @@ object DownloadSettings {
     private const val KEY_TREE_URI = "tree_uri"
     private const val KEY_TREE_NAME = "tree_name"
     private const val KEY_PARALLEL_DOWNLOADS = "parallel_downloads"
+    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_WIFI_ONLY = "wifi_only"
 
     const val DEFAULT_ROOT = "Music"
     const val DEFAULT_PARALLEL_DOWNLOADS = 3
@@ -46,6 +48,25 @@ object DownloadSettings {
         prefs(context).edit {
             putInt(KEY_PARALLEL_DOWNLOADS, value.coerceIn(1, maxParallelDownloads()))
         }
+    }
+
+    /** When true, downloads wait for an unmetered (usually Wi-Fi) network. */
+    fun wifiOnly(context: Context): Boolean = prefs(context).getBoolean(KEY_WIFI_ONLY, false)
+
+    fun setWifiOnly(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        prefs(context).edit { putBoolean(KEY_WIFI_ONLY, enabled) }
+    }
+
+    fun themeMode(context: Context): ThemeMode = ThemeMode.from(prefs(context).getString(KEY_THEME_MODE, null))
+
+    fun setThemeMode(
+        context: Context,
+        mode: ThemeMode,
+    ) {
+        prefs(context).edit { putString(KEY_THEME_MODE, mode.name) }
     }
 
     fun treeUri(context: Context): Uri? {

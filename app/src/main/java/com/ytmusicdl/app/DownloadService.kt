@@ -17,6 +17,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -62,6 +64,7 @@ import kotlin.math.max
 class DownloadService : Service() {
     enum class Status { QUEUED, RUNNING, DONE, FAILED, UNAVAILABLE, PAUSED, CANCELED }
 
+    @androidx.compose.runtime.Immutable
     data class ItemProgress(
         val status: Status,
         val progress: Float = 0f,
@@ -69,6 +72,7 @@ class DownloadService : Service() {
         val mode: DownloadMode = DownloadMode.AUDIO,
     )
 
+    @androidx.compose.runtime.Immutable
     data class UiState(
         val running: Boolean = false,
         val paused: Boolean = false,
@@ -304,6 +308,29 @@ class DownloadService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
 
+        if (DownloadSettings.wifiOnly(this) && !isOnUnmeteredNetwork()) {
+            val items =
+                tracks.associate { track ->
+                    val prev = _state.value.items[track.videoId]
+                    track.videoId to
+                        ItemProgress(
+                            status = Status.PAUSED,
+                            progress = if (resume) prev?.progress ?: 0f else 0f,
+                            mode = mode,
+                        )
+                }
+            _state.value = UiState(running = true, paused = true, total = tracks.size, items = items)
+            releaseWakeLock()
+            publishNotification(
+                text = getString(R.string.notification_waiting_wifi),
+                progress = 0,
+                indeterminate = true,
+                ongoing = false,
+                force = true,
+            )
+            return
+        }
+
         worker?.cancel()
         // Drop any in-flight requests so the cancelled queue lets go quickly.
         runCatching { MusicExtractor.http.dispatcher.cancelAll() }
@@ -481,6 +508,14 @@ class DownloadService : Service() {
                 runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
             }
         }
+    }
+
+    private fun isOnUnmeteredNetwork(): Boolean {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return true
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     private fun checkCanceled(cause: Throwable? = null) {
@@ -766,7 +801,7 @@ class DownloadService : Service() {
                     publishedName = publishFile(raw, fileName, extension, playlistName, resolved.isVideo, track.videoId, mode)
                 } else if (extension == "m4a") {
                     val cover =
-                        runCatching { downloadCover(resolved.thumbnailUrl, track.videoId) }
+                        runCatching { downloadCover(resolved.thumbnailUrl ?: track.thumbnailUrl, track.videoId) }
                             .getOrNull()
                     val taggedOk = Mp4Tagger.remuxAndTag(raw, tagged, title, artist, cover)
                     checkCanceled()
@@ -918,9 +953,14 @@ class DownloadService : Service() {
                     ?: return@runCatching null
             val written =
                 runCatching {
-                    contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
-                        temp.inputStream().use { it.copyTo(output) }
-                    } ?: error("No output stream")
+                    // Not every DocumentsProvider supports the "t" (truncate) mode.
+                    val output =
+                        runCatching { contentResolver.openOutputStream(document.uri, "wt") }.getOrNull()
+                            ?: contentResolver.openOutputStream(document.uri, "w")
+                            ?: error("No output stream")
+                    output.use { stream ->
+                        temp.inputStream().use { it.copyTo(stream) }
+                    }
                 }
             if (written.isFailure) {
                 if (existing == null) runCatching { document.delete() }
@@ -1176,7 +1216,6 @@ class DownloadService : Service() {
                 .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
                 .setOngoing(ongoing)
-                .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

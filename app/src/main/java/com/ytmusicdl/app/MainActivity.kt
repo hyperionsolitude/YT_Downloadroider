@@ -64,6 +64,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -112,8 +113,16 @@ class MainActivity : ComponentActivity() {
         viewModel.restoreForTask(taskId)
         enableEdgeToEdge()
         setContent {
-            AppTheme {
-                MainScreen(viewModel)
+            var themeMode by remember { mutableStateOf(DownloadSettings.themeMode(this@MainActivity)) }
+            AppTheme(themeMode = themeMode) {
+                MainScreen(
+                    viewModel = viewModel,
+                    themeMode = themeMode,
+                    onThemeModeChange = {
+                        themeMode = it
+                        DownloadSettings.setThemeMode(this@MainActivity, it)
+                    },
+                )
             }
         }
 
@@ -143,8 +152,17 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+private fun AppTheme(
+    themeMode: ThemeMode,
+    content: @Composable () -> Unit,
+) {
+    val systemDark = isSystemInDarkTheme()
+    val dark =
+        when (themeMode) {
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+            ThemeMode.SYSTEM -> systemDark
+        }
     val colors =
         remember(dark) {
             if (dark) {
@@ -177,7 +195,11 @@ private fun AppTheme(content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Suppress("LongMethod")
 @Composable
-private fun MainScreen(viewModel: MainViewModel) {
+private fun MainScreen(
+    viewModel: MainViewModel,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
+) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
     val download by viewModel.download.collectAsStateWithLifecycle()
 
@@ -313,9 +335,11 @@ private fun MainScreen(viewModel: MainViewModel) {
                     videoQuality = state.videoQuality,
                     parallelDownloads = state.parallelDownloads,
                     maxParallelDownloads = state.maxParallelDownloads,
+                    wifiOnly = state.wifiOnly,
                     onModeChange = viewModel::setDownloadMode,
                     onQualityChange = viewModel::setVideoQuality,
                     onParallelDownloadsChange = viewModel::setParallelDownloads,
+                    onWifiOnlyChange = viewModel::setWifiOnly,
                     onDownload = {
                         val count = viewModel.downloadSelected()
                         if (count > 0) {
@@ -351,6 +375,8 @@ private fun MainScreen(viewModel: MainViewModel) {
         if (showAbout) {
             AboutDialog(
                 context = context,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
                 onDismiss = { showAbout = false },
             )
         }
@@ -671,6 +697,8 @@ private fun MainTopBar(
 @Composable
 private fun AboutDialog(
     context: Context,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val version =
@@ -704,6 +732,25 @@ private fun AboutDialog(
                     stringResource(R.string.about_rights_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.label_theme),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        ThemeMode.SYSTEM to R.string.theme_system,
+                        ThemeMode.LIGHT to R.string.theme_light,
+                        ThemeMode.DARK to R.string.theme_dark,
+                    ).forEach { (mode, label) ->
+                        FilterChip(
+                            selected = themeMode == mode,
+                            onClick = { onThemeModeChange(mode) },
+                            label = { Text(stringResource(label)) },
+                        )
+                    }
+                }
                 TextButton(onClick = { showLicenses = true }) {
                     Text(stringResource(R.string.action_licenses))
                 }
@@ -1085,9 +1132,11 @@ private fun DownloadBar(
     videoQuality: String,
     parallelDownloads: Int,
     maxParallelDownloads: Int,
+    wifiOnly: Boolean,
     onModeChange: (DownloadMode) -> Unit,
     onQualityChange: (String) -> Unit,
     onParallelDownloadsChange: (Int) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit,
     onDownload: () -> Unit,
     onRetryFailed: () -> Unit,
     onPause: () -> Unit,
@@ -1126,9 +1175,11 @@ private fun DownloadBar(
                     videoQuality = videoQuality,
                     parallelDownloads = parallelDownloads,
                     maxParallelDownloads = maxParallelDownloads,
+                    wifiOnly = wifiOnly,
                     onModeChange = onModeChange,
                     onQualityChange = onQualityChange,
                     onParallelDownloadsChange = onParallelDownloadsChange,
+                    onWifiOnlyChange = onWifiOnlyChange,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -1194,9 +1245,11 @@ private fun DownloadOptions(
     videoQuality: String,
     parallelDownloads: Int,
     maxParallelDownloads: Int,
+    wifiOnly: Boolean,
     onModeChange: (DownloadMode) -> Unit,
     onQualityChange: (String) -> Unit,
     onParallelDownloadsChange: (Int) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit,
 ) {
     Text(
         text = stringResource(R.string.label_format),
@@ -1261,6 +1314,17 @@ private fun DownloadOptions(
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.label_wifi_only),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = wifiOnly, onCheckedChange = onWifiOnlyChange)
+    }
 }
 
 @Composable

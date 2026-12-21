@@ -21,6 +21,7 @@ import java.io.File
 class MainViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
+    @androidx.compose.runtime.Immutable
     data class UiState(
         val url: String = "",
         val loading: Boolean = false,
@@ -37,6 +38,7 @@ class MainViewModel(
         val videoQuality: String = "best",
         val parallelDownloads: Int = DownloadSettings.DEFAULT_PARALLEL_DOWNLOADS,
         val maxParallelDownloads: Int = DownloadSettings.maxParallelDownloads(),
+        val wifiOnly: Boolean = false,
     )
 
     private val _ui =
@@ -45,6 +47,7 @@ class MainViewModel(
                 savedPlaylists = PlaylistLibrary.load(application),
                 parallelDownloads = DownloadSettings.parallelDownloads(application),
                 maxParallelDownloads = DownloadSettings.maxParallelDownloads(),
+                wifiOnly = DownloadSettings.wifiOnly(application),
             ),
         )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
@@ -298,6 +301,11 @@ class MainViewModel(
     fun setVideoQuality(quality: String) {
         _ui.update { it.copy(videoQuality = quality) }
         persistUiState()
+    }
+
+    fun setWifiOnly(enabled: Boolean) {
+        DownloadSettings.setWifiOnly(getApplication(), enabled)
+        _ui.update { it.copy(wifiOnly = enabled) }
     }
 
     fun setParallelDownloads(value: Int) {

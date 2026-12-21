@@ -1,11 +1,13 @@
 package com.ytmusicdl.app
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 /** A playlist the user has fetched and wants to keep around. */
+@Immutable
 data class SavedPlaylist(
     val url: String,
     val name: String,

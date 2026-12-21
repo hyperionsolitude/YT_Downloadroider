@@ -135,6 +135,15 @@ class ModelsTest {
     }
 
     @Test
+    fun themeMode_parsesStoredValues() {
+        assertEquals(ThemeMode.SYSTEM, ThemeMode.from(null))
+        assertEquals(ThemeMode.SYSTEM, ThemeMode.from("nonsense"))
+        assertEquals(ThemeMode.SYSTEM, ThemeMode.from("system"))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.from("LIGHT"))
+        assertEquals(ThemeMode.DARK, ThemeMode.from(" dark "))
+    }
+
+    @Test
     fun normalizeYouTubeLink_canonicalizesLinks() {
         assertEquals(
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ",

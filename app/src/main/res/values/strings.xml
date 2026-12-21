@@ -79,6 +79,7 @@
     <string name="quality_best">Best</string>
     <string name="label_parallel_downloads">Simultaneous downloads: %1$d</string>
     <string name="label_parallel_max">Max %1$d (based on device cores)</string>
+    <string name="label_wifi_only">Wi-Fi only</string>
     <string name="selected_summary">%1$d selected • ~%2$s needed</string>
     <string name="nothing_selected">Nothing selected</string>
     <string name="not_enough_space">Not enough free space for the selected tracks</string>
@@ -102,6 +103,10 @@
     <string name="about_tagline">Downloads YouTube / YouTube Music links to your device. No ads, no account, no tracking.</string>
     <string name="about_data_note">Your playlists, settings and download history stay on this device. The app only contacts YouTube/Google servers to fetch the content you request.</string>
     <string name="about_rights_note">Only download content you have the right to download.</string>
+    <string name="label_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="action_licenses">Open source licenses</string>
     <string name="licenses_title">Open source licenses</string>
     <string name="licenses_source_note">This app is built on open source software. Source code and license texts: %1$s</string>
@@ -122,6 +127,7 @@
     <string name="notification_progress_failed">%1$d/%2$d done • %3$d downloading • %4$d failed</string>
     <string name="notification_finished">Finished • %1$s</string>
     <string name="notification_timeout">Paused by Android after the background time limit - open the app to resume</string>
+    <string name="notification_waiting_wifi">Waiting for Wi-Fi (metered network) - tap Resume when connected</string>
     <string name="summary_downloaded">%1$d downloaded</string>
     <string name="summary_already_present">%1$d already present</string>
     <string name="summary_unavailable">%1$d unavailable</string>

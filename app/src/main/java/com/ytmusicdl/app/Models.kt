@@ -2,9 +2,11 @@ package com.ytmusicdl.app
 
 import android.media.MediaCodec
 import android.media.MediaExtractor
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 
 /** A single track shown in the playlist list. */
+@Immutable
 data class Track(
     val videoId: String,
     val url: String,
@@ -14,6 +16,7 @@ data class Track(
     val thumbnailUrl: String?,
 )
 
+@Immutable
 data class PlaylistResult(
     val name: String,
     val owner: String? = null,
@@ -24,7 +27,20 @@ data class PlaylistResult(
 
 enum class DownloadMode { AUDIO, VIDEO }
 
+/** User-selected UI theme; [SYSTEM] follows the device setting. */
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+    ;
+
+    companion object {
+        fun from(raw: String?): ThemeMode = entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: SYSTEM
+    }
+}
+
 /** Fully resolved track data right before download (metadata + direct media URL). */
+@Immutable
 data class ResolvedTrack(
     val title: String,
     val artist: String,
