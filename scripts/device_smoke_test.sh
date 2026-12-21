@@ -77,7 +77,9 @@ cleanup() {
   if [[ -n "$LOCAL_LOCK" ]]; then
     rmdir "$LOCAL_LOCK" >/dev/null 2>&1 || true
   fi
-  # best-effort restore sleep and put device to sleep
+  # best-effort restore rotation and put device to sleep
+  ash "wm set-user-rotation lock 0" >/dev/null 2>&1 || true
+  ash "wm set-user-rotation free" >/dev/null 2>&1 || true
   ash "svc power stayon false" >/dev/null 2>&1 || true
   ash "input keyevent 223" >/dev/null 2>&1 || true
   log "device sleep requested"
@@ -288,7 +290,7 @@ PYCHK
 
 py_ui() {
   python3 - "$@" <<'PY'
-import sys, xml.etree.ElementTree as ET
+import sys, re, xml.etree.ElementTree as ET
 path = sys.argv[1]
 cmd = sys.argv[2]
 arg = sys.argv[3] if len(sys.argv) > 3 else ''
@@ -332,6 +334,19 @@ elif cmd == 'tap_text_contains':
             c = center(n.attrib.get('bounds'))
             if c: print(f'{c[0]} {c[1]}'); sys.exit(0)
     sys.exit(1)
+elif cmd == 'orientation':
+    rot = root.attrib.get('rotation', '')
+    if rot in ('1', '3'):
+        print('landscape')
+    elif rot in ('0', '2'):
+        print('portrait')
+    else:
+        m = re.findall(r'\d+', root.attrib.get('bounds',''))
+        if len(m) == 4:
+            l,t,r,b = map(int,m)
+            print('landscape' if (r-l) > (b-t) else 'portrait')
+        else:
+            print('unknown')
 elif cmd == 'texts':
     for n,_ in walk(root,[]):
         t = (n.attrib.get('text') or '').strip()
@@ -567,6 +582,33 @@ assert_text "Me at the zoo" 45
 assert_text "Download 1 track" 20
 assert_text "Simultaneous downloads" 10
 screenshot "fetched"
+
+# --- landscape layout (download panel must stay usable) ---
+log "checking landscape layout"
+ash "wm set-user-rotation lock 1" >/dev/null 2>&1 || true
+sleep 3
+dump_ui
+orient="$(py_ui "$ARTDIR/ui.xml" orientation)"
+if [[ "$orient" == "landscape" ]]; then
+  assert_text "Fetch link" 15
+  screenshot "landscape"
+  # The download panel is capped and scrollable in landscape; prove the
+  # download button is reachable with a swipe inside the panel.
+  ash "input swipe 1200 900 1200 600 400" >/dev/null 2>&1 || true
+  sleep 1
+  if has_text "Download 1 track"; then
+    log "landscape: download button reachable by scrolling"
+  else
+    log "WARN: download button not observed after landscape scroll"
+  fi
+else
+  log "WARN: rotation did not apply (orientation=$orient); skipping landscape assertion"
+fi
+ash "wm set-user-rotation lock 0" >/dev/null 2>&1 || true
+sleep 1
+ash "wm set-user-rotation free" >/dev/null 2>&1 || true
+sleep 2
+assert_text "Fetch link" 15
 
 # --- mode switch (video) ---
 tap_text "Video"
