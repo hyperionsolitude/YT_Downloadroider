@@ -378,7 +378,8 @@ class DownloadService : Service() {
                         name.startsWith("raw_audio_$id.") ||
                         name.startsWith("muxed_$id.") ||
                         name.startsWith("tagged_$id.") ||
-                        name.startsWith("cover_$id.")
+                        name.startsWith("cover_$id.") ||
+                        name == "$id.parts"
                 }
             if (owned) {
                 runCatching { if (file.isDirectory) file.deleteRecursively() else file.delete() }
