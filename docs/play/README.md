@@ -14,6 +14,7 @@ Everything needed to publish this app on Google Play, in one place.
 | [testing.md](testing.md) | Automated + manual test plan and internal-testing checklist |
 | [whats-new-1.9.txt](whats-new-1.9.txt) | Release notes for the Play "What's new" field (under 500 chars) |
 | [assets/](assets/) | Play icon (512x512) and feature graphic (1024x500) |
+| [screenshots/](screenshots/) | Phone screenshots (1220x2400, 2:1) captured by the smoke script |
 
 ## Assets
 
