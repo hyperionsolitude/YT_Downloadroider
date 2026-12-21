@@ -305,7 +305,16 @@ class DownloadService : Service() {
         )
 
         worker?.cancel()
-        worker = scope.launch { runQueue(tracks, playlistName, mode, videoQuality, resume) }
+        // Drop any in-flight requests so the cancelled queue lets go quickly.
+        runCatching { MusicExtractor.http.dispatcher.cancelAll() }
+        val previous = worker
+        worker =
+            scope.launch {
+                // Resume right after pause: let the cancelled queue finish touching
+                // temp files before the new one starts on the same paths.
+                previous?.join()
+                runQueue(tracks, playlistName, mode, videoQuality, resume)
+            }
     }
 
     private fun pauseQueue() {
@@ -533,6 +542,9 @@ class DownloadService : Service() {
         val active = AtomicInteger(0)
 
         fun notifyProgress(force: Boolean = false) {
+            // A track can finish just as the user pauses/stops; never overwrite the
+            // paused/stopped notification with a running one after that.
+            if (pausedByUser || stoppedByUser) return
             val failed =
                 _state.value.items.values
                     .count { it.status == Status.FAILED }
