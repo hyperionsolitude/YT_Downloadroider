@@ -6,4 +6,10 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">#FFFBFE</item>
     </style>
+
+    <style name="Theme.YtMusicDl.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFFBFE</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.YtMusicDl</item>
+    </style>
 </resources>

@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         // Same task id means the process died by system kill; a new task means the user
         // swiped the app away or pressed back, so the old session is dropped.
@@ -235,39 +237,10 @@ private fun MainScreen(viewModel: MainViewModel) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (pagerState.currentPage == 0) "YT Music DL" else "Saved playlists",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                navigationIcon = {
-                    if (pagerState.currentPage == 1) {
-                        IconButton(onClick = {
-                            scope.launch { pagerState.animateScrollToPage(0) }
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                },
-                actions = {
-                    if (pagerState.currentPage == 0) {
-                        IconButton(onClick = {
-                            scope.launch { pagerState.animateScrollToPage(1) }
-                        }) {
-                            Icon(painterResource(R.drawable.ic_library_music), contentDescription = "Saved playlists")
-                        }
-                    }
-                    IconButton(onClick = { showAbout = true }) {
-                        Icon(Icons.Default.Info, contentDescription = "About and privacy")
-                    }
-                },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
+            MainTopBar(
+                page = pagerState.currentPage,
+                onPageChange = { target -> scope.launch { pagerState.animateScrollToPage(target) } },
+                onAbout = { showAbout = true },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -416,7 +389,6 @@ private fun MainScreen(viewModel: MainViewModel) {
                                                 renameValue = state.playlistName.orEmpty()
                                                 showRename = true
                                             },
-                                            modifier = Modifier.size(32.dp),
                                         ) {
                                             Icon(
                                                 Icons.Default.Edit,
@@ -529,6 +501,45 @@ private fun MainScreen(viewModel: MainViewModel) {
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainTopBar(
+    page: Int,
+    onPageChange: (Int) -> Unit,
+    onAbout: () -> Unit,
+) {
+    TopAppBar(
+        title = {
+            Text(
+                if (page == 0) "YT Music DL" else "Saved playlists",
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        navigationIcon = {
+            if (page == 1) {
+                IconButton(onClick = { onPageChange(0) }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            }
+        },
+        actions = {
+            if (page == 0) {
+                IconButton(onClick = { onPageChange(1) }) {
+                    Icon(painterResource(R.drawable.ic_library_music), contentDescription = "Saved playlists")
+                }
+            }
+            IconButton(onClick = onAbout) {
+                Icon(Icons.Default.Info, contentDescription = "About and privacy")
+            }
+        },
+        colors =
+            TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+    )
 }
 
 @Suppress("DEPRECATION")
