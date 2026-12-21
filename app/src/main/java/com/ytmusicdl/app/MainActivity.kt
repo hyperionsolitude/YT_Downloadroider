@@ -744,7 +744,8 @@ private fun AboutDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.about_title)) },
         text = {
-            Column {
+            // Scrolls so the buttons stay reachable with large fonts or in landscape.
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     stringResource(
                         R.string.about_version,

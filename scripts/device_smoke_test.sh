@@ -721,16 +721,23 @@ fi
 log "checking session restore after process kill"
 pid_before="$(ash "pidof $PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
 ash "input keyevent 3" >/dev/null 2>&1 || true
-sleep 1
-ash "am kill $PKG" >/dev/null 2>&1 || true
-sleep 1
-pid_after="$(ash "pidof $PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+# am kill only kills cached processes; wait until the app is no longer
+# perceptible so the restore path is really exercised.
+pid_after="$pid_before"
+for _ in $(seq 1 6); do
+  sleep 5
+  ash "am kill $PKG" >/dev/null 2>&1 || true
+  pid_after="$(ash "pidof $PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+  [[ -z "$pid_after" ]] && break
+done
 ash "am start -n $ACTIVITY" >/dev/null 2>&1 || true
 sleep 3
 assert_text "Me at the zoo" 20
 screenshot "restored"
 if [[ -n "$pid_before" && "$pid_before" == "$pid_after" ]]; then
   log "WARN: process survived am kill; restore path not exercised"
+else
+  log "process was killed; session restore exercised"
 fi
 
 # --- VIEW intent from an external app/browser ---
