@@ -5,6 +5,7 @@ Everything needed to publish this app on Google Play, in one place.
 | File | Purpose |
 |---|---|
 | [release-checklist.md](release-checklist.md) | Signing, AAB build, mapping file, versioning and upload checklist |
+| [console-values.md](console-values.md) | Copy/paste values for Play Console fields |
 | [privacy-policy.md](privacy-policy.md) | Privacy policy to publish and link in Play Console / in-app |
 | [data-safety.md](data-safety.md) | Data safety form answers |
 | [permissions-declarations.md](permissions-declarations.md) | Copy-ready permission/foreground-service rationale |

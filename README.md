@@ -84,6 +84,7 @@ GitHub Actions builds a minified release APK (debug-signed for direct install) a
 - **Rename before download:** edit the playlist/folder name after fetching.
 - **Already-downloaded detection:** mode-aware (audio/video tracked separately) using download history plus exact normalized title/artist/filename matching (duration-checked when available); shows checking status and downloaded count.
 - **Saved playlists:** reopenable library with destination remembered.
+- **Track filter:** quickly narrow long playlists by title or artist.
 - **Share/View intents:** accepts shared YouTube links and YouTube VIEW intents.
 - **Space estimate:** shows estimated size needed vs free/total space.
 
@@ -137,6 +138,8 @@ app/src/main/java/com/ytmusicdl/app/
   PlaylistLibrary.kt   Saved playlists
   Mp4Tagger.kt         M4A remux + metadata tags
   Models.kt            Data models/helpers
+docs/play/             Play Console docs, listing text and assets
+scripts/               device smoke test, Play icon renderer
 ```
 
 ## Limitations / Notes

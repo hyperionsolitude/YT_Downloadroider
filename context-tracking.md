@@ -138,3 +138,9 @@
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
 - Test on real device before release when possible.
+
+## Session handoff (2026-12-21)
+- Branch `main` has local commits for the Play readiness work; nothing was pushed in this session.
+- Final artifacts: `app/build/outputs/apk/release/app-release.apk` (debug-signed, direct install) and `app/build/outputs/bundle/play/app-play.aab` (upload-key signed, versionCode 11 / 1.9); mapping at `app/build/outputs/mapping/play/mapping.txt`.
+- Verified: full gate (unit tests, lintDebug, lintRelease, ktlint, detekt, assembleRelease, bundlePlay) and RMX2001 smoke runs (About/licenses, fetch, pause/resume/stop, delete confirmation, back navigation, landscape panel scrolling).
+- Pending on the user: push confirmation, optional release workflow dispatch, and the Play Console upload (AAB + mapping, docs under `docs/play/`).

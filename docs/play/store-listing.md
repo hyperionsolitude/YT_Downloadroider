@@ -24,6 +24,7 @@ directly to your device.
 - Files stay in the folder you pick (or the app folder) and keep title,
   artist, album and cover art metadata
 - Downloaded checkmarks per mode (audio vs video)
+- Track filter for large playlists
 - Saved playlists for one-tap re-download
 - Material 3 UI with light and dark themes
 - No ads, no account, no tracking
