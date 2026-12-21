@@ -51,6 +51,7 @@ debug-signed so direct APK installs keep updating over existing builds.
 Play Console preparation (privacy policy, data safety answers, store listing
 draft, permission rationale, release checklist) lives in [`docs/play/`](docs/play/).
 Architecture and developer notes: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+Code and release review: [`docs/REVIEW.md`](docs/REVIEW.md).
 
 ## Download Prebuilt APK
 
