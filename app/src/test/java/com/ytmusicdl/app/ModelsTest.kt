@@ -208,6 +208,23 @@ class ModelsTest {
     }
 
     @Test
+    fun trackJson_roundTrips() {
+        val tracks =
+            listOf(
+                Track("a", "https://youtu.be/a", "Title", "Artist", 123, null),
+                Track("b", "u", "T", "", 45, "https://img"),
+            )
+        assertEquals(tracks, decodeTracks(encodeTracks(tracks)))
+    }
+
+    @Test
+    fun decodeTracks_handlesMissingOrBrokenInput() {
+        assertEquals(emptyList<Track>(), decodeTracks(null))
+        assertEquals(emptyList<Track>(), decodeTracks(""))
+        assertEquals(emptyList<Track>(), decodeTracks("not json"))
+    }
+
+    @Test
     fun formatDuration_handlesMinutesAndHours() {
         assertEquals("--:--", formatDuration(0))
         assertEquals("0:05", formatDuration(5))

@@ -64,8 +64,29 @@ class MainViewModel(
     init {
         // One-time cleanup of history entries whose files were deleted externally.
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                DownloadHistory.pruneMissing(getApplication())
+            val restored =
+                withContext(Dispatchers.IO) {
+                    DownloadHistory.pruneMissing(getApplication())
+                    // Bring back a queue that was interrupted by a process kill.
+                    DownloadService.restore(getApplication())
+                }
+            if (restored != null && _ui.value.tracks.isEmpty()) {
+                val done = restored.items.filterValues { it.status == "DONE" }.keys
+                _ui.update {
+                    it.copy(
+                        playlistName = restored.playlistName,
+                        downloadFolder = restored.playlistName,
+                        tracks = restored.tracks,
+                        selected =
+                            restored.tracks
+                                .map { track -> track.videoId }
+                                .filterNot(done::contains)
+                                .toSet(),
+                        downloadMode = restored.mode,
+                        videoQuality = restored.videoQuality ?: it.videoQuality,
+                    )
+                }
+                persistUiState()
             }
             if (_ui.value.tracks.isNotEmpty()) refreshDownloaded()
         }
@@ -343,7 +364,11 @@ class MainViewModel(
     }
 
     fun stopDownloads() {
-        DownloadService.stop(getApplication())
+        if (DownloadService.isRestoredOnly()) {
+            DownloadService.clearRestored(getApplication())
+        } else {
+            DownloadService.stop(getApplication())
+        }
     }
 
     fun retryFailed(): Int {

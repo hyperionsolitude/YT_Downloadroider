@@ -315,7 +315,9 @@ private fun MainScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (pagerState.currentPage == 0 && state.tracks.isNotEmpty()) {
+            // Keep the queue controls visible even when a restored queue has no
+            // playlist in the UI (e.g. after the app was force-stopped).
+            if (pagerState.currentPage == 0 && (state.tracks.isNotEmpty() || download.running)) {
                 // Download progress updates this scope often; avoid re-filtering the
                 // whole playlist and hitting the filesystem on every update.
                 val selectedTracks =

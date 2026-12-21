@@ -49,8 +49,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -116,6 +114,58 @@ class DownloadService : Service() {
 
         @Volatile private var lastVideoQuality: String? = null
 
+        @Volatile private var restoredOnly = false
+
+        /** Restores a persisted queue as paused; returns it so the UI can show it too. */
+        fun restore(context: Context): DownloadQueueStore.Snapshot? {
+            if (_state.value.running) return null
+            val snapshot = DownloadQueueStore.load(context) ?: return null
+            // A queue may have started while the file was being read.
+            if (_state.value.running) return null
+            lastTracks = snapshot.tracks
+            lastPlaylistName = snapshot.playlistName
+            lastMode = snapshot.mode
+            lastVideoQuality = snapshot.videoQuality
+            restoredOnly = true
+            _state.value =
+                UiState(
+                    running = true,
+                    paused = true,
+                    total = snapshot.tracks.size,
+                    finished =
+                        snapshot.items.values.count {
+                            it.status in setOf("DONE", "FAILED", "UNAVAILABLE", "CANCELED")
+                        },
+                    items =
+                        snapshot.items
+                            .mapNotNull { (id, item) ->
+                                val status =
+                                    runCatching { Status.valueOf(item.status) }.getOrNull()
+                                        ?: return@mapNotNull null
+                                // Nothing is executing after a process kill.
+                                val restored =
+                                    if (status == Status.RUNNING || status == Status.QUEUED) {
+                                        Status.PAUSED
+                                    } else {
+                                        status
+                                    }
+                                id to ItemProgress(restored, item.progress, item.message, snapshot.mode)
+                            }.toMap(),
+                )
+            return snapshot
+        }
+
+        /** True when the paused queue exists only in memory (no service running). */
+        fun isRestoredOnly(): Boolean = restoredOnly
+
+        /** Drops a restored queue without starting the service. */
+        fun clearRestored(context: Context) {
+            if (!restoredOnly) return
+            restoredOnly = false
+            DownloadQueueStore.clear(context)
+            _state.value = UiState()
+        }
+
         fun start(
             context: Context,
             tracks: List<Track>,
@@ -124,6 +174,7 @@ class DownloadService : Service() {
             videoQuality: String? = null,
         ) {
             if (tracks.isEmpty()) return
+            restoredOnly = false
             lastTracks = tracks
             lastPlaylistName = playlistName
             lastMode = mode
@@ -165,45 +216,6 @@ class DownloadService : Service() {
                 context,
                 Intent(context, DownloadService::class.java).apply { action = ACTION_STOP },
             )
-        }
-
-        private fun encodeTracks(tracks: List<Track>): String {
-            val array = JSONArray()
-            tracks.forEach { track ->
-                array.put(
-                    JSONObject().apply {
-                        put("id", track.videoId)
-                        put("url", track.url)
-                        put("title", track.title)
-                        put("artist", track.artist)
-                        put("duration", track.durationSeconds)
-                        put("thumb", track.thumbnailUrl ?: "")
-                    },
-                )
-            }
-            return array.toString()
-        }
-
-        private fun decodeTracks(raw: String?): List<Track> {
-            if (raw.isNullOrBlank()) return emptyList()
-            return runCatching {
-                val array = JSONArray(raw)
-                buildList {
-                    for (i in 0 until array.length()) {
-                        val o = array.getJSONObject(i)
-                        add(
-                            Track(
-                                videoId = o.optString("id"),
-                                url = o.optString("url"),
-                                title = o.optString("title"),
-                                artist = o.optString("artist"),
-                                durationSeconds = o.optLong("duration"),
-                                thumbnailUrl = o.optString("thumb").ifBlank { null },
-                            ),
-                        )
-                    }
-                }
-            }.getOrElse { emptyList() }
         }
     }
 
@@ -392,6 +404,7 @@ class DownloadService : Service() {
             ongoing = false,
             force = true,
         )
+        persistQueue()
     }
 
     private fun stopQueue() {
@@ -401,6 +414,7 @@ class DownloadService : Service() {
             return
         }
         stoppedByUser = true
+        DownloadQueueStore.clear(this)
         worker?.cancel()
         runCatching { MusicExtractor.http.dispatcher.cancelAll() }
         cleanupTempFiles(tracks)
@@ -468,6 +482,7 @@ class DownloadService : Service() {
             ongoing = false,
             force = true,
         )
+        persistQueue()
         stopSelf(startId)
     }
 
@@ -516,6 +531,27 @@ class DownloadService : Service() {
         val capabilities = manager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    /** Saves the queue so it can be restored after a process kill. */
+    private fun persistQueue() {
+        val state = _state.value
+        // A stop or a completed queue must not resurrect its file.
+        if (stoppedByUser || !state.running) return
+        DownloadQueueStore.save(
+            this,
+            DownloadQueueStore.Snapshot(
+                tracks = activeTracks.ifEmpty { lastTracks },
+                playlistName = lastPlaylistName,
+                mode = lastMode,
+                videoQuality = lastVideoQuality,
+                items =
+                    state.items.mapValues { (_, item) ->
+                        DownloadQueueStore.Item(item.status.name, item.progress, item.message)
+                    },
+                savedAt = System.currentTimeMillis(),
+            ),
+        )
     }
 
     private fun checkCanceled(cause: Throwable? = null) {
@@ -571,6 +607,7 @@ class DownloadService : Service() {
                 finished = finishedCount,
                 items = initialItems,
             )
+        persistQueue()
 
         val gate = Semaphore(DownloadSettings.parallelDownloads(this))
         val finished = AtomicInteger(finishedCount)
@@ -634,6 +671,7 @@ class DownloadService : Service() {
                                     setItem(track.videoId, ItemProgress(Status.DONE, 1f, mode = mode))
                                     val done = finished.incrementAndGet()
                                     _state.update { it.copy(finished = done) }
+                                    persistQueue()
                                     notifyProgress(force = true)
                                 } catch (e: CancellationException) {
                                     throw e
@@ -655,6 +693,7 @@ class DownloadService : Service() {
                                     )
                                     val done = finished.incrementAndGet()
                                     _state.update { it.copy(finished = done) }
+                                    persistQueue()
                                     notifyProgress(force = true)
                                 } finally {
                                     active.decrementAndGet()
@@ -675,6 +714,7 @@ class DownloadService : Service() {
             _state.value.items.values
                 .count { it.status == Status.UNAVAILABLE }
         val saved = pending.size - failed - unavailable
+        DownloadQueueStore.clear(this)
         _state.update { it.copy(running = false, paused = false, current = null) }
 
         val parts =

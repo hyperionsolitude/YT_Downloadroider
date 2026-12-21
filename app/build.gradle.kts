@@ -168,6 +168,8 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM tests (the android.jar stub only returns defaults).
+    testImplementation("org.json:json:20261213")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

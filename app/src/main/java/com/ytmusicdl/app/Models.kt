@@ -3,6 +3,8 @@ package com.ytmusicdl.app
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import androidx.compose.runtime.Immutable
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
 
 /** A single track shown in the playlist list. */
@@ -179,6 +181,46 @@ internal fun filterTracks(
     return tracks.filter {
         it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
     }
+}
+
+/** Compact JSON form of a track list, used by intents and queue persistence. */
+internal fun encodeTracks(tracks: List<Track>): String {
+    val array = JSONArray()
+    tracks.forEach { track ->
+        array.put(
+            JSONObject().apply {
+                put("id", track.videoId)
+                put("url", track.url)
+                put("title", track.title)
+                put("artist", track.artist)
+                put("duration", track.durationSeconds)
+                put("thumb", track.thumbnailUrl ?: "")
+            },
+        )
+    }
+    return array.toString()
+}
+
+internal fun decodeTracks(raw: String?): List<Track> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                add(
+                    Track(
+                        videoId = o.optString("id"),
+                        url = o.optString("url"),
+                        title = o.optString("title"),
+                        artist = o.optString("artist"),
+                        durationSeconds = o.optLong("duration"),
+                        thumbnailUrl = o.optString("thumb").ifBlank { null },
+                    ),
+                )
+            }
+        }
+    }.getOrElse { emptyList() }
 }
 
 internal fun formatBytes(bytes: Long): String {

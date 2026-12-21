@@ -24,6 +24,7 @@ data class SavedPlaylist(
 /** Persists the list of saved playlists in a small JSON file in app storage. */
 object PlaylistLibrary {
     private const val FILE_NAME = "saved_playlists.json"
+    private val writeLock = Any()
 
     private fun file(context: Context): File = File(context.filesDir, FILE_NAME)
 
@@ -142,7 +143,7 @@ object PlaylistLibrary {
         val target = file(context)
         val text = arr.toString(2)
         // Atomic replace: readers (and a second writer) never see a partial file.
-        synchronized(target) {
+        synchronized(writeLock) {
             val tmp = File(target.parentFile, "${target.name}.tmp")
             tmp.writeText(text)
             if (!tmp.renameTo(target)) {
