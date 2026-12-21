@@ -14,7 +14,8 @@
 - Mode-aware downloaded checkmarks (audio/video tracked separately).
 - Chunked parallel downloads with resume; single-stream retry/resume on resets.
 - CI/CD runs unit tests, lint (debug/release), ktlint, detekt; builds APK and publishes GitHub releases.
-- Build tooling: AGP 9.5.0, Gradle 9.9.3 (wrapper), compile/target SDK 37.
+- Build tooling: AGP 9.5.3, Gradle 9.9.3 (wrapper), compile/target SDK 37.
+- Google Play ready (v1.9 / versionCode 11): `./gradlew bundlePlay` produces the upload-key-signed AAB; declarations, listing text, icon, feature graphic and screenshots live in `docs/play/`.
 
 ## Build
 - `./build_apk.sh`
@@ -130,6 +131,8 @@
 - 2026-12-21 22:50+03: About dialog content scrolls for landscape/large fonts. Smoke retries `am kill` for up to 30s and reports whether the process was actually killed (RMX2001 still refuses, so the restore assertion remains best-effort there; queue restore is verified separately). Smoke PASS.
 - 2026-12-21 23:00+03: Downloaded tracks can be tapped to open in a media player (SAF or MediaStore URI with read grant; snackbar when unresolvable) and the running panel shows a remaining-time estimate from the current session rate (`estimateRemainingMs` + tests). Device-verified on RMX2001: 14-track parallel download completed, ETA showed "~<1 min left" at 11/14, and tapping a downloaded row opened the system chooser (Music/VLC/YouTube Music).
 - 2026-12-21 23:20+03: Added a manual "Recheck downloads" action next to the playlist name; opening a downloaded file now resolves the URI and MIME off the main thread. Device-verified on RMX2001: recheck kept the track recognized and tapping a downloaded row still opened the system player chooser. Smoke PASS.
+- 2026-12-21 23:15+03: Long-run session started (stop 2026-12-22 14:00+03), continuing features/audits/optimizations on v1.9. Only RMX2001 is connected (Android 11).
+- 2026-12-21 23:40+03: Added download-speed reporting (`FileDownloader.Progress` with bytes/s -> `ItemProgress.bytesPerSecond` -> UI) and the playlist owner line. Extracted the SAF/MediaStore publishing, cover and A/V mux code into `MediaPublisher` and the per-track queue body into `runTrack` (DownloadService back under detekt size/length limits); shared user agent in `Models`.
 - Known limitation: restored queue entries expire after 24h and a user Stop/completion clears them; in-flight chunks still resume from `.parts`/`.single`.
 
 ## Play Readiness To-Do
