@@ -256,7 +256,7 @@ class DownloadService : Service() {
         if (tracks.isEmpty()) {
             _state.update { it.copy(running = false, paused = false, current = null) }
             releaseWakeLock()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
         }
@@ -363,7 +363,7 @@ class DownloadService : Service() {
             force = true,
         )
         releaseWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -565,7 +565,7 @@ class DownloadService : Service() {
         )
 
         releaseWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -1100,7 +1100,7 @@ class DownloadService : Service() {
         worker?.cancel()
         scope.cancel()
         releaseWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         _state.update { it.copy(running = false, paused = false, current = null) }
         super.onDestroy()
     }
