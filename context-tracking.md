@@ -129,6 +129,7 @@
 - 2026-12-21 22:35+03: Added a launcher shortcut for saved playlists (`open_library` extra -> pager request) and the current track title as the download notification subtext. Device-verified: `dumpsys shortcut` lists the shortcut and it opens the library page; the notification subText showed the active track during a 3-parallel download.
 - 2026-12-21 22:50+03: About dialog content scrolls for landscape/large fonts. Smoke retries `am kill` for up to 30s and reports whether the process was actually killed (RMX2001 still refuses, so the restore assertion remains best-effort there; queue restore is verified separately). Smoke PASS.
 - 2026-12-21 23:00+03: Downloaded tracks can be tapped to open in a media player (SAF or MediaStore URI with read grant; snackbar when unresolvable) and the running panel shows a remaining-time estimate from the current session rate (`estimateRemainingMs` + tests). Device-verified on RMX2001: 14-track parallel download completed, ETA showed "~<1 min left" at 11/14, and tapping a downloaded row opened the system chooser (Music/VLC/YouTube Music).
+- 2026-12-21 23:20+03: Added a manual "Recheck downloads" action next to the playlist name; opening a downloaded file now resolves the URI and MIME off the main thread. Device-verified on RMX2001: recheck kept the track recognized and tapping a downloaded row still opened the system player chooser. Smoke PASS.
 - Known limitation: restored queue entries expire after 24h and a user Stop/completion clears them; in-flight chunks still resume from `.parts`/`.single`.
 
 ## Play Readiness To-Do
@@ -144,14 +145,15 @@
 | APK/AAB size optimization | completed | R8 app keep removed, nested licenses excluded: APK ~2.4MB, play AAB ~5.4MB | - |
 | Security intent hardening | completed | playlist extra validated, autodownload capped, SAF path canonicalized, pending intents immutable | - |
 | More unit tests | completed | Added formatBytes/formatDuration/uniqueFileName/entity/confidence tests | Keep adding per bug fix |
-| Version bump + release | in-progress | 11 / 1.9, gate green, `bundlePlay` signed | Ask user before push/GitHub release |
+| Version bump + release | in-progress | 11 / 1.9, full gate green, pushed, `bundlePlay` signed | Upload to Play Console; scheduled CI publishes the GitHub release |
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).
 - Test on real device before release when possible.
 
 ## Session handoff (2026-12-21)
-- Branch `main` has local commits for the Play readiness work; nothing was pushed in this session.
+- `main` is pushed; the user authorized pushing verified commits. v1.9 includes Play readiness, new features and optimizations.
 - Final artifacts: `app/build/outputs/apk/release/app-release.apk` (debug-signed, direct install) and `app/build/outputs/bundle/play/app-play.aab` (upload-key signed, versionCode 11 / 1.9); mapping at `app/build/outputs/mapping/play/mapping.txt`.
-- Verified: full gate (unit tests, lintDebug, lintRelease, ktlint, detekt, assembleRelease, bundlePlay) and RMX2001 smoke runs (About/licenses, fetch, pause/resume/stop, delete confirmation, back navigation, landscape panel scrolling).
-- Pending on the user: push confirmation, optional release workflow dispatch, and the Play Console upload (AAB + mapping, docs under `docs/play/`).
+- Verified: full gate (unit tests, lintDebug, lintRelease, ktlint, detekt, assembleRelease, bundlePlay) and repeated RMX2001 smoke runs plus manual checks (multi-track parallel download with pause/resume, queue restore after force-stop, landscape + large font, filter/sort, launcher shortcut, open in player, notification subtext).
+- Pending on the user: upload the AAB + mapping to Play Console (internal testing first) and fill the declarations from `docs/play/`.
+
