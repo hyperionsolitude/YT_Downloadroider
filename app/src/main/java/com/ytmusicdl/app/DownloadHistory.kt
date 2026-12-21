@@ -362,23 +362,26 @@ object DownloadHistory {
                         ScoredFile(score.score, score.titleScore, score.artistScore, file)
                     }.sortedWith(compareByDescending<ScoredFile> { it.score }.thenBy { it.file.name })
 
-            val durationPool = available.filter { durationMatches(track.durationSeconds, it.durationSeconds) }
-            val scored = scorePool(durationPool).ifEmpty { scorePool(available) }
-            val top = scored.firstOrNull() ?: return@forEach
-            val margin = top.score - (scored.getOrNull(1)?.score ?: 0.0)
-            val titleIdentical = top.file.titleTokens == titleTokens
-            if (
-                isConfidentNameMatch(
-                    score = top.score,
-                    titleScore = top.titleScore,
-                    artistScore = top.artistScore,
-                    margin = margin,
-                    trackTitle = track.title,
-                    titleTokensIdentical = titleIdentical,
-                )
-            ) {
-                proposals += MatchProposal(track, top.file.name, top.score)
+            fun bestMatch(pool: List<PresentFile>): ScoredFile? {
+                val scored = scorePool(pool)
+                val top = scored.firstOrNull() ?: return null
+                val margin = top.score - (scored.getOrNull(1)?.score ?: 0.0)
+                val titleIdentical = top.file.titleTokens == titleTokens
+                return top.takeIf {
+                    isConfidentNameMatch(
+                        score = top.score,
+                        titleScore = top.titleScore,
+                        artistScore = top.artistScore,
+                        margin = margin,
+                        trackTitle = track.title,
+                        titleTokensIdentical = titleIdentical,
+                    )
+                }
             }
+
+            val durationPool = available.filter { durationMatches(track.durationSeconds, it.durationSeconds) }
+            val top = bestMatch(durationPool) ?: bestMatch(available) ?: return@forEach
+            proposals += MatchProposal(track, top.file.name, top.score)
         }
 
         val taken = mutableSetOf<String>()
