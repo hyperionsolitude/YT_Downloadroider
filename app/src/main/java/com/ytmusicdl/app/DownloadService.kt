@@ -26,7 +26,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,12 +103,15 @@ class DownloadService : Service() {
 
         @Volatile private var restoredOnly = false
 
+        /** Set between start() and the service accepting ACTION_START. */
+        @Volatile private var startRequested = false
+
         /** Restores a persisted queue as paused; returns it so the UI can show it too. */
         fun restore(context: Context): DownloadQueueStore.Snapshot? {
-            if (_state.value.running) return null
+            if (_state.value.running || startRequested) return null
             val snapshot = DownloadQueueStore.load(context) ?: return null
-            // A queue may have started while the file was being read.
-            if (_state.value.running) return null
+            // A queue or download request may have arrived while the file was read.
+            if (_state.value.running || startRequested) return null
             lastTracks = snapshot.tracks
             lastPlaylistName = snapshot.playlistName
             lastMode = snapshot.mode
@@ -160,6 +165,7 @@ class DownloadService : Service() {
         ) {
             if (tracks.isEmpty()) return
             restoredOnly = false
+            startRequested = true
             lastTracks = tracks
             lastPlaylistName = playlistName
             lastMode = mode
@@ -209,6 +215,7 @@ class DownloadService : Service() {
 
     @Volatile private var lastNotificationAt = 0L
     private var wakeLock: PowerManager.WakeLock? = null
+    private var foregroundActive = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -241,15 +248,39 @@ class DownloadService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        if (!isKnownAction(action)) {
+            if (!foregroundActive) ensureForeground()
+            stopForegroundAndSelf()
+            return START_NOT_STICKY
+        }
+        val state = _state.value
+        // A stale notification action or a fast double tap must not restart a
+        // finished queue, cancel an active one, or leave an unpromoted service.
+        val stale =
+            when (action) {
+                ACTION_START -> state.running
+                ACTION_RESUME -> !(state.running && state.paused)
+                ACTION_PAUSE -> !state.running || state.paused
+                ACTION_STOP -> !state.running
+                else -> false
+            }
+        if (stale) {
+            if (action == ACTION_START) startRequested = false
+            if (!foregroundActive) {
+                // Started via startForegroundService: promote briefly so Android
+                // never raises ForegroundServiceDidNotStartInTimeException.
+                ensureForeground()
+                stopForegroundAndSelf()
+            }
+            return START_NOT_STICKY
+        }
+        ensureForeground()
+        when (action) {
             ACTION_START -> startQueue(intent, resume = false)
             ACTION_RESUME -> startQueue(intent, resume = true)
             ACTION_PAUSE -> pauseQueue()
             ACTION_STOP -> stopQueue()
-            else -> {
-                stopSelf()
-                return START_NOT_STICKY
-            }
         }
         return START_NOT_STICKY
     }
@@ -262,10 +293,10 @@ class DownloadService : Service() {
         // lastTracks is the in-process fallback for oversized or missing extras.
         val tracks = decodeTracks(intent.getStringExtra(EXTRA_TRACKS)).ifEmpty { lastTracks }
         if (tracks.isEmpty()) {
+            startRequested = false
             _state.update { it.copy(running = false, paused = false, current = null) }
             releaseWakeLock()
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopForegroundAndSelf()
             return
         }
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST_NAME) ?: if (resume) lastPlaylistName else null
@@ -279,6 +310,8 @@ class DownloadService : Service() {
         lastPlaylistName = playlistName
         lastMode = mode
         lastVideoQuality = videoQuality
+        restoredOnly = false
+        startRequested = false
         pausedByUser = false
         stoppedByUser = false
         if (!resume) {
@@ -286,24 +319,32 @@ class DownloadService : Service() {
             cleanupStaleCacheFiles()
             cleanupTempFiles(tracks)
         }
+        // Mark the queue accepted synchronously so a double tap cannot launch it twice
+        // while the initial destination scan is still running.
+        _state.update { current ->
+            if (resume) {
+                current.copy(running = true, paused = false, current = null)
+            } else {
+                UiState(running = true, paused = false, total = tracks.size)
+            }
+        }
 
         acquireWakeLock()
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            notification(
-                text =
-                    if (resume) {
-                        getString(R.string.notification_resuming)
-                    } else {
-                        resources.getQuantityString(R.plurals.notification_preparing, tracks.size, tracks.size)
-                    },
-                progress = 0,
-                indeterminate = true,
-                ongoing = true,
-            ),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        enterForeground(
+            text =
+                if (resume) {
+                    getString(R.string.notification_resuming)
+                } else {
+                    resources.getQuantityString(R.plurals.notification_preparing, tracks.size, tracks.size)
+                },
+            progress = 0,
+            indeterminate = true,
+            ongoing = true,
         )
+
+        worker?.cancel()
+        // Drop any in-flight requests so the cancelled queue lets go quickly.
+        runCatching { MusicExtractor.http.dispatcher.cancelAll() }
 
         if (DownloadSettings.wifiOnly(this) && !isOnUnmeteredNetwork()) {
             val items =
@@ -317,6 +358,7 @@ class DownloadService : Service() {
                         )
                 }
             _state.value = UiState(running = true, paused = true, total = tracks.size, items = items)
+            persistQueue()
             releaseWakeLock()
             publishNotification(
                 text = getString(R.string.notification_waiting_wifi),
@@ -328,9 +370,6 @@ class DownloadService : Service() {
             return
         }
 
-        worker?.cancel()
-        // Drop any in-flight requests so the cancelled queue lets go quickly.
-        runCatching { MusicExtractor.http.dispatcher.cancelAll() }
         val previous = worker
         worker =
             scope.launch {
@@ -343,9 +382,8 @@ class DownloadService : Service() {
 
     private fun pauseQueue() {
         if (!_state.value.running) {
-            // Stale notification action: this process was started as a foreground
-            // service, so stop instead of leaving the start request unpromoted.
-            stopSelf()
+            // Stale notification action: we were promoted in onStartCommand.
+            stopForegroundAndSelf()
             return
         }
         if (_state.value.paused) return
@@ -395,10 +433,11 @@ class DownloadService : Service() {
     private fun stopQueue() {
         val tracks = activeTracks.ifEmpty { lastTracks }
         if (!_state.value.running && tracks.isEmpty()) {
-            stopSelf()
+            stopForegroundAndSelf()
             return
         }
         stoppedByUser = true
+        restoredOnly = false
         DownloadQueueStore.clear(this)
         worker?.cancel()
         runCatching { MusicExtractor.http.dispatcher.cancelAll() }
@@ -426,8 +465,7 @@ class DownloadService : Service() {
             force = true,
         )
         releaseWakeLock()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopForegroundAndSelf()
     }
 
     /**
@@ -460,6 +498,7 @@ class DownloadService : Service() {
         }
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        foregroundActive = false
         publishNotification(
             text = getString(R.string.notification_timeout),
             progress = overallPercent(_state.value.total),
@@ -555,6 +594,10 @@ class DownloadService : Service() {
             runCatching {
                 DownloadHistory.existingVideoIds(this, playlistName, tracks, mode)
             }.getOrDefault(emptySet()).intersect(playlistIds)
+        // Pause/stop may have been requested while the blocking destination scan ran;
+        // do not overwrite the paused/stopped state with a ghost running queue.
+        currentCoroutineContext().ensureActive()
+        checkCanceled()
 
         val previous = _state.value.items
         val initialItems =
@@ -680,8 +723,7 @@ class DownloadService : Service() {
         )
 
         releaseWakeLock()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopForegroundAndSelf()
     }
 
     /**
@@ -933,6 +975,40 @@ class DownloadService : Service() {
      * Output format is inferred from [output] extension (.mp4 -> MPEG4, else WebM).
      */
 
+    private fun isKnownAction(action: String?): Boolean = action == ACTION_START || action == ACTION_RESUME || action == ACTION_PAUSE || action == ACTION_STOP
+
+    private fun enterForeground(
+        text: String,
+        progress: Int,
+        indeterminate: Boolean,
+        ongoing: Boolean,
+    ) {
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification(text, progress, indeterminate, ongoing),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        )
+        foregroundActive = true
+    }
+
+    /** Promotes a freshly started service before any action is validated. */
+    private fun ensureForeground() {
+        if (foregroundActive) return
+        enterForeground(
+            text = resources.getQuantityString(R.plurals.notification_preparing, 1, 1),
+            progress = 0,
+            indeterminate = true,
+            ongoing = true,
+        )
+    }
+
+    private fun stopForegroundAndSelf() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        foregroundActive = false
+        stopSelf()
+    }
+
     private fun actionPendingIntent(
         action: String,
         requestCode: Int,
@@ -1019,7 +1095,13 @@ class DownloadService : Service() {
         scope.cancel()
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        _state.update { it.copy(running = false, paused = false, current = null) }
+        foregroundActive = false
+        startRequested = false
+        // Keep paused queues (restored after process death or paused by the
+        // Android 15 timeout) visible in the UI even though the service stopped.
+        if (!restoredOnly && !_state.value.paused) {
+            _state.update { it.copy(running = false, paused = false, current = null) }
+        }
         super.onDestroy()
     }
 }

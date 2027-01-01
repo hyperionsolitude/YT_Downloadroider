@@ -14,6 +14,7 @@
 ./gradlew bundlePlay                             # signed AAB for Play (needs upload key)
 ./gradlew testDebugUnitTest lintDebug lintRelease ktlintCheck detekt
 scripts/device_smoke_test.sh --serial <serial>    # on-device core flows
+scripts/release.sh --serial <serial>              # gate, build, smoke, GitHub release
 python3 scripts/render_play_icon.py               # Play icon + feature graphic
 ```
 

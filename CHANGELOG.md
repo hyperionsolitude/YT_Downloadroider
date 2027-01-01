@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.10 (versionCode 12)
+
+Safety fixes around checking for already-downloaded files.
+
+### Fixes
+
+- Download, retry, resume, destination, rename, recheck and saved-playlist
+  actions are disabled (and guarded in the queue/UI logic) while the app is
+  fetching metadata or scanning the destination for downloaded files. No more
+  silent taps or starting a queue while a scan is still running.
+- Track selections made while a scan runs are preserved instead of being
+  overwritten when the scan finishes; a cleared selection stays clear.
+- Starting a new fetch cancels the previous fetch/scan so stale metadata can no
+  longer overwrite the list, saved playlist or auto-download.
+- The download service ignores duplicate start/resume taps and stale
+  notification actions, always promotes foreground starts (no Android
+  foreground-service timeout crash), and pause/stop during the initial
+  destination scan no longer leaves a ghost running queue. Wi-Fi-only waiting
+  queues are persisted.
+- The pause-triggered folder recheck now also counts as "checking", keeping
+  Resume blocked until it completes.
+- A queue restored in the background can no longer overwrite a playlist fetch
+  started at launch or a download started immediately after launch (race
+  between queue restore and service start).
+- Local release script `scripts/release.sh` builds, gates, optionally
+  smoke-tests and publishes GitHub releases (pruning to the 5 newest), matching
+  the previous release format without waiting for the scheduled workflow.
+
 ## 1.9 (versionCode 11)
 
 Download reliability and Google Play readiness.

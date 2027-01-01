@@ -34,6 +34,17 @@ export ANDROID_HOME=$HOME/Library/Android/sdk   # adjust for your system
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
+### Local release script
+
+```bash
+scripts/release.sh --serial <adb-serial>
+```
+
+Runs the full QA gate, builds the release APK (and Play AAB if the upload key
+is configured), optionally runs the device smoke test, then publishes a GitHub
+release (`build-<n>-<sha>`) with the APK and keeps the 5 newest releases. The
+working tree must be clean and `HEAD` must already be pushed to `main`.
+
 ### Google Play bundle
 
 ```bash

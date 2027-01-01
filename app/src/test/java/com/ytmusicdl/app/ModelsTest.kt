@@ -258,6 +258,63 @@ class ModelsTest {
     }
 
     @Test
+    fun downloadGuards_blockWhileCheckingOrLoading() {
+        assertTrue(canStartDownload(false, false, false, 3, true))
+        assertFalse(canStartDownload(true, false, false, 3, true))
+        assertFalse(canStartDownload(false, true, false, 3, true))
+        assertFalse(canStartDownload(false, false, true, 3, true))
+        assertFalse(canStartDownload(false, false, false, 0, true))
+        assertFalse(canStartDownload(false, false, false, 3, false))
+
+        assertTrue(canRetryFailed(false, false, false))
+        assertFalse(canRetryFailed(true, false, false))
+        assertFalse(canRetryFailed(false, true, false))
+        assertFalse(canRetryFailed(false, false, true))
+
+        assertTrue(canResumeDownload(false, false, true))
+        assertFalse(canResumeDownload(true, false, true))
+        assertFalse(canResumeDownload(false, true, true))
+        assertFalse(canResumeDownload(false, false, false))
+
+        assertTrue(canStartQueue(false, false, false))
+        assertFalse(canStartQueue(true, false, false))
+        assertFalse(canStartQueue(false, true, false))
+        assertFalse(canStartQueue(false, false, true))
+
+        assertTrue(canToggleRunning(false, false, paused = false))
+        assertTrue(canToggleRunning(true, true, paused = false))
+        assertTrue(canToggleRunning(false, false, paused = true))
+        assertFalse(canToggleRunning(true, false, paused = true))
+        assertFalse(canToggleRunning(false, true, paused = true))
+
+        assertTrue(canEditPlaylist(false, false, false))
+        assertFalse(canEditPlaylist(true, false, false))
+        assertFalse(canEditPlaylist(false, true, false))
+        assertFalse(canEditPlaylist(false, false, true))
+    }
+
+    @Test
+    fun selectionAfterScan_keepsEditsMadeDuringTheScan() {
+        val ids = setOf("a", "b", "c")
+        // User cleared or picked tracks while the folder scan was running.
+        assertEquals(emptySet<String>(), selectionAfterScan(emptySet(), ids, setOf("a"), preserveSelection = false, editedDuringScan = true))
+        assertEquals(setOf("b"), selectionAfterScan(setOf("a", "b"), ids, setOf("a"), preserveSelection = false, editedDuringScan = true))
+        // No edits: reset to everything missing, or keep the old selection.
+        assertEquals(setOf("b", "c"), selectionAfterScan(setOf("a"), ids, setOf("a"), preserveSelection = false, editedDuringScan = false))
+        assertEquals(setOf("b"), selectionAfterScan(setOf("a", "b"), ids, setOf("a"), preserveSelection = true, editedDuringScan = false))
+        // Downloaded tracks are never selected.
+        assertEquals(setOf("b", "c"), selectionAfterScan(setOf("a", "b", "c"), ids, setOf("a"), preserveSelection = true, editedDuringScan = false))
+    }
+
+    @Test
+    fun canApplyRestoredQueue_doesNotOverwriteAFetch() {
+        assertTrue(canApplyRestoredQueue(tracksEmpty = true, loading = false))
+        assertFalse(canApplyRestoredQueue(tracksEmpty = false, loading = false))
+        assertFalse(canApplyRestoredQueue(tracksEmpty = true, loading = true))
+        assertFalse(canApplyRestoredQueue(tracksEmpty = false, loading = true))
+    }
+
+    @Test
     fun extractYouTubeUrl_skipsNonYouTubeLinks() {
         assertEquals(
             "https://youtu.be/second",

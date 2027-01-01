@@ -14,19 +14,19 @@
 | Privacy policy URL | link to `docs/play/privacy-policy.md` (public URL) |
 | Website (optional) | https://github.com/hyperionsolitude/YT_Downloadroider |
 
-## Release 1.9
+## Release 1.10
 
 | Field | Value |
 |---|---|
-| Version name | 1.9 |
-| Version code | 11 |
+| Version name | 1.10 |
+| Version code | 12 |
 | AAB | `app/build/outputs/bundle/play/app-play.aab` |
 | Mapping file | `app/build/outputs/mapping/play/mapping.txt` |
 | Min SDK | 26 |
 | Target SDK | 37 |
 | Native ABIs | arm64-v8a, armeabi-v7a, x86, x86_64 (one small Compose path lib; Play splits per device) |
 | Upload signature | upload key `~/.android/ytmusicdl-upload.jks` (Play App Signing enabled) |
-| Release notes | `docs/play/whats-new-1.9.txt` |
+| Release notes | `docs/play/whats-new-1.10.txt` |
 
 ## App content declarations
 

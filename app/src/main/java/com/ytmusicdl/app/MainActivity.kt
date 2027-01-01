@@ -217,6 +217,12 @@ private fun MainScreen(
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
     val download by viewModel.download.collectAsStateWithLifecycle()
+    val canConfigure =
+        canEditPlaylist(
+            loading = state.loading,
+            checkingDownloads = state.checkingDownloads,
+            running = download.running,
+        )
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -256,7 +262,7 @@ private fun MainScreen(
         rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocumentTree(),
         ) { uri ->
-            if (uri != null) {
+            if (uri != null && canConfigure) {
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(
                         uri,
@@ -363,6 +369,8 @@ private fun MainScreen(
                     parallelDownloads = state.parallelDownloads,
                     maxParallelDownloads = state.maxParallelDownloads,
                     wifiOnly = state.wifiOnly,
+                    loading = state.loading,
+                    checkingDownloads = state.checkingDownloads,
                     onModeChange = viewModel::setDownloadMode,
                     onQualityChange = viewModel::setVideoQuality,
                     onParallelDownloadsChange = viewModel::setParallelDownloads,
@@ -432,6 +440,7 @@ private fun MainScreen(
                             DestinationRow(
                                 destination = destination,
                                 custom = customDestination,
+                                enabled = canConfigure,
                                 onPick = { folderLauncher.launch(null) },
                                 onReset = {
                                     DownloadSettings.setDestination(context, null, null)
@@ -467,6 +476,7 @@ private fun MainScreen(
                                                 renameValue = state.playlistName.orEmpty()
                                                 showRename = true
                                             },
+                                            enabled = canConfigure,
                                         ) {
                                             Icon(
                                                 Icons.Default.Edit,
@@ -474,7 +484,10 @@ private fun MainScreen(
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
-                                        IconButton(onClick = { viewModel.refreshDownloaded() }) {
+                                        IconButton(
+                                            onClick = { viewModel.refreshDownloaded() },
+                                            enabled = canConfigure,
+                                        ) {
                                             Icon(
                                                 Icons.Default.Refresh,
                                                 contentDescription = stringResource(R.string.action_recheck),
@@ -621,6 +634,7 @@ private fun MainScreen(
                 1 ->
                     LibraryPage(
                         saved = state.savedPlaylists,
+                        loadEnabled = canConfigure,
                         onLoad = { saved ->
                             viewModel.loadSavedPlaylist(saved)
                             scope.launch { pagerState.animateScrollToPage(0) }
@@ -892,6 +906,7 @@ private fun LicensesDialog(onDismiss: () -> Unit) {
 @Composable
 private fun LibraryPage(
     saved: List<SavedPlaylist>,
+    loadEnabled: Boolean,
     onLoad: (SavedPlaylist) -> Unit,
     onDelete: (SavedPlaylist) -> Unit,
 ) {
@@ -936,7 +951,8 @@ private fun LibraryPage(
     ) {
         items(saved, key = { it.url }) { sp ->
             Card(
-                onClick = { onLoad(sp) },
+                onClick = { if (loadEnabled) onLoad(sp) },
+                enabled = loadEnabled,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -987,6 +1003,7 @@ private fun LibraryPage(
 private fun DestinationRow(
     destination: String,
     custom: Boolean,
+    enabled: Boolean,
     onPick: () -> Unit,
     onReset: () -> Unit,
 ) {
@@ -1007,9 +1024,9 @@ private fun DestinationRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TextButton(onClick = onPick) { Text(stringResource(R.string.action_change)) }
+        TextButton(onClick = onPick, enabled = enabled) { Text(stringResource(R.string.action_change)) }
         if (custom) {
-            TextButton(onClick = onReset) { Text(stringResource(R.string.action_reset)) }
+            TextButton(onClick = onReset, enabled = enabled) { Text(stringResource(R.string.action_reset)) }
         }
     }
 }
@@ -1250,6 +1267,8 @@ private fun DownloadBar(
     parallelDownloads: Int,
     maxParallelDownloads: Int,
     wifiOnly: Boolean,
+    loading: Boolean,
+    checkingDownloads: Boolean,
     onModeChange: (DownloadMode) -> Unit,
     onQualityChange: (String) -> Unit,
     onParallelDownloadsChange: (Int) -> Unit,
@@ -1282,6 +1301,8 @@ private fun DownloadBar(
             if (download.running) {
                 DownloadRunningControls(
                     download = download,
+                    loading = loading,
+                    checkingDownloads = checkingDownloads,
                     onPause = onPause,
                     onResume = onResume,
                     onStop = onStop,
@@ -1336,7 +1357,14 @@ private fun DownloadBar(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
                         onClick = onDownload,
-                        enabled = selectedCount > 0 && enoughSpace && !download.running,
+                        enabled =
+                            canStartDownload(
+                                loading = loading,
+                                checkingDownloads = checkingDownloads,
+                                running = download.running,
+                                selectedCount = selectedCount,
+                                enoughSpace = enoughSpace,
+                            ),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(painterResource(R.drawable.ic_download), contentDescription = null)
@@ -1347,7 +1375,11 @@ private fun DownloadBar(
                 val failedCount = download.items.values.count { it.status == DownloadService.Status.FAILED || it.status == DownloadService.Status.CANCELED }
                 if (failedCount > 0) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = onRetryFailed, enabled = !download.running, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onRetryFailed,
+                        enabled = canRetryFailed(loading = loading, checkingDownloads = checkingDownloads, running = download.running),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(pluralStringResource(R.plurals.action_retry_failed, failedCount, failedCount))
                     }
                 }
@@ -1447,6 +1479,8 @@ private fun DownloadOptions(
 @Composable
 private fun DownloadRunningControls(
     download: DownloadService.UiState,
+    loading: Boolean,
+    checkingDownloads: Boolean,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
@@ -1538,7 +1572,16 @@ private fun DownloadRunningControls(
     }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(onClick = if (download.paused) onResume else onPause, modifier = Modifier.weight(1f)) {
+        OutlinedButton(
+            onClick = if (download.paused) onResume else onPause,
+            enabled =
+                canToggleRunning(
+                    loading = loading,
+                    checkingDownloads = checkingDownloads,
+                    paused = download.paused,
+                ),
+            modifier = Modifier.weight(1f),
+        ) {
             Text(stringResource(if (download.paused) R.string.action_resume else R.string.action_pause))
         }
         Button(onClick = onStop, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_stop)) }

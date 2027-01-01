@@ -175,6 +175,74 @@ internal fun allSelectableSelected(
     return selectable.isNotEmpty() && selectable.all { it.videoId in selected }
 }
 
+/**
+ * Download actions must wait while the app is fetching metadata or checking
+ * which tracks already exist, otherwise a stale scan could overwrite state
+ * mid-operation or two queues could start at once.
+ */
+internal fun canStartDownload(
+    loading: Boolean,
+    checkingDownloads: Boolean,
+    running: Boolean,
+    selectedCount: Int,
+    enoughSpace: Boolean,
+): Boolean = !loading && !checkingDownloads && !running && selectedCount > 0 && enoughSpace
+
+internal fun canStartQueue(
+    loading: Boolean,
+    checkingDownloads: Boolean,
+    running: Boolean,
+): Boolean = !loading && !checkingDownloads && !running
+
+internal fun canRetryFailed(
+    loading: Boolean,
+    checkingDownloads: Boolean,
+    running: Boolean,
+): Boolean = canStartQueue(loading, checkingDownloads, running)
+
+/** A restored queue must not overwrite a fetch the user already started. */
+internal fun canApplyRestoredQueue(
+    tracksEmpty: Boolean,
+    loading: Boolean,
+): Boolean = tracksEmpty && !loading
+
+/** Pause stays usable while busy, Resume waits until the check finishes. */
+internal fun canToggleRunning(
+    loading: Boolean,
+    checkingDownloads: Boolean,
+    paused: Boolean,
+): Boolean = !paused || canResumeDownload(loading, checkingDownloads, paused)
+
+/** Folder, rename and recheck controls are frozen while busy. */
+internal fun canEditPlaylist(
+    loading: Boolean,
+    checkingDownloads: Boolean,
+    running: Boolean,
+): Boolean = !loading && !checkingDownloads && !running
+
+internal fun canResumeDownload(
+    loading: Boolean,
+    checkingDownloads: Boolean,
+    paused: Boolean,
+): Boolean = !loading && !checkingDownloads && paused
+
+/**
+ * Selection after a folder scan. Edits the user made while the scan was running
+ * always win, otherwise the selection follows what is not downloaded yet.
+ */
+internal fun selectionAfterScan(
+    selected: Set<String>,
+    trackIds: Set<String>,
+    downloaded: Set<String>,
+    preserveSelection: Boolean,
+    editedDuringScan: Boolean,
+): Set<String> =
+    when {
+        preserveSelection -> selected - downloaded
+        editedDuringScan -> selected.intersect(trackIds) - downloaded
+        else -> trackIds - downloaded
+    }
+
 /** Tracks whose title or artist contains [query] (case-insensitive). */
 internal fun filterTracks(
     tracks: List<Track>,

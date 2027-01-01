@@ -21,6 +21,7 @@
 ```bash
 ./gradlew assembleRelease   # APK for local/device testing (debug-signed)
 ./gradlew bundlePlay        # AAB for Play upload (upload-key signed)
+scripts/release.sh --serial <serial>   # local GitHub release (APK)
 ```
 
 `bundlePlay` only exists when signing material is configured; without it the

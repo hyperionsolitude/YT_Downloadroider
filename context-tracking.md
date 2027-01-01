@@ -15,7 +15,7 @@
 - Chunked parallel downloads with resume; single-stream retry/resume on resets.
 - CI/CD runs unit tests, lint (debug/release), ktlint, detekt; builds APK and publishes GitHub releases.
 - Build tooling: AGP 9.5.3, Gradle 9.9.3 (wrapper), compile/target SDK 37.
-- Google Play ready (v1.9 / versionCode 11): `./gradlew bundlePlay` produces the upload-key-signed AAB; declarations, listing text, icon, feature graphic and screenshots live in `docs/play/`.
+- Google Play ready (v1.10 / versionCode 12): `./gradlew bundlePlay` produces the upload-key-signed AAB; declarations, listing text, icon, feature graphic and screenshots live in `docs/play/`.
 
 ## Build
 - `./build_apk.sh`
@@ -49,6 +49,7 @@
 | APK size reduction + minified release | Done | Removed `material-icons-extended` (replaced 4 icons with local vector drawables), enabled R8 minify+resource shrinking for release (debug-signed for direct install), added conservative ProGuard rules (Rhino/NewPipe/OkHttp/Android desugaring). Switched build script/CI/README to release APK. Release APK: ~2.3MB (was ~19MB debug). Verified release APK installs and fetch works on RMX2001 (API 30); fixed URLDecoder desugaring issue by keeping `desugar_jdk_libs_nio`. QA passed. |
 | Smoke test script | Done | Added `scripts/device_smoke_test.sh` with device/local lock, wake/mute, UI dump retries, artifact cleanup, and core-flow assertions (fetch/mode/download controls/saved playlists/logcat). Handles no-SD-card default storage and fast-download timing best-effort. PASS on RMX2001 after share-intent changes (2026-12-13). |
 | Share/View intent handling | Done | Added ACTION_SEND text/plain and VIEW YouTube intent filters; MainActivity extracts YouTube URL from share/view/extra and auto-fetches. Added unit tests for URL extraction. ADB-verified on RMX2001 (VIEW + SEND auto-populated URL and fetched track). |
+| Download blocking during checks + race hardening | Done (pending release verification) | Download/Retry/Resume/destination/rename/recheck/saved-playlist actions disabled (and guarded in ViewModel/Service) while `loading`/`checkingDownloads`; pause recheck counts as checking; selection edits during a scan win; new fetch cancels stale fetch/scan; service ignores duplicate START/RESUME/PAUSE/STOP, always promotes foreground starts, and a restored queue cannot overwrite a fetch or intercept a fresh start; pause/stop during initial scan cannot leave a ghost queue; Wi-Fi-only waiting queue persisted. Local release script `scripts/release.sh` mirrors CI release format and prunes to 5 newest. |
 
 ## Experiments / Findings
 - **Unplayable YouTube tracks:** Some tracks return `UNPLAYABLE` with no audio streams across clients; treated as unavailable, not app failure.
@@ -136,6 +137,7 @@
 - 2026-12-21 23:55+03: Added `androidResources.localeFilters` (English-only UI) - release APK 2.46MB -> 2.33MB. Smoke now stops a queue restored from an earlier run at launch and wakes the device on every dump retry (this device sleeps aggressively). RMX2001 smoke PASS.
 - 2026-12-21 23:55+03: Validated the signed Play AAB with bundletool 1.18.3 (`validate` OK), generated device APKs (per-ABI 2.22-2.23MB) and installed/launched them on RMX2001 - the exact Play delivery path works.
 - Known limitation: restored queue entries expire after 24h and a user Stop/completion clears them; in-flight chunks still resume from `.parts`/`.single`.
+- 2026-12-22: Implemented checking-state download blocking and race hardening (ViewModel/Service/UI + pure can* guards and selectionAfterScan tests). Release 1.10 (versionCode 12) prepared; local release script `scripts/release.sh` runs gate/build/device smoke, pushes the verified commit, publishes `build-<n>-<sha>` with the APK and prunes old releases. Also closed the restore-vs-start race (restored queue no longer overwrites an in-flight fetch or intercepts a queued ACTION_START). Pending RMX2001 smoke + publish.
 
 ## Play Readiness To-Do
 | Task | Status | Last state | Next action |
@@ -150,7 +152,7 @@
 | APK/AAB size optimization | completed | R8 app keep removed, nested licenses excluded: APK ~2.4MB, play AAB ~5.4MB | - |
 | Security intent hardening | completed | playlist extra validated, autodownload capped, SAF path canonicalized, pending intents immutable | - |
 | More unit tests | completed | Added formatBytes/formatDuration/uniqueFileName/entity/confidence tests | Keep adding per bug fix |
-| Version bump + release | in-progress | 11 / 1.9, full gate green, pushed, `bundlePlay` signed | Upload to Play Console; scheduled CI publishes the GitHub release |
+| Version bump + release | in-progress | 12 / 1.10 prepared with local release script; v1.9 (11 / 1.9) was published as `build-37-c060328` | Run `scripts/release.sh --serial <serial>` for v1.10; upload the new AAB to Play Console |
 
 ## Notes
 - Keep PII/secrets out of repo (no device serials, tokens, cookies, personal paths).

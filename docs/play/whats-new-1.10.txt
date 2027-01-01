@@ -1,0 +1,1 @@
+Download and resume stay blocked while the app checks which tracks are already downloaded, so a scan can no longer be interrupted or overwrite your selection. Starting a new link cancels the previous fetch/scan, duplicate start/resume taps are ignored, and pause/stop during the startup check no longer leaves a stuck queue. Foreground notifications are always promoted safely.

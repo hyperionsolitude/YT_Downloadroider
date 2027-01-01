@@ -67,6 +67,7 @@ class MainViewModel(
     private var persistJob: Job? = null
     private var fetchJob: Job? = null
     private var refreshSeq: Long = 0L
+    private var selectionEditVersion: Long = 0L
     private var taskId: Int = 0
     private var restored = false
 
@@ -79,7 +80,7 @@ class MainViewModel(
                     // Bring back a queue that was interrupted by a process kill.
                     DownloadService.restore(getApplication())
                 }
-            if (restored != null && _ui.value.tracks.isEmpty()) {
+            if (restored != null && canApplyRestoredQueue(tracksEmpty = _ui.value.tracks.isEmpty(), loading = _ui.value.loading)) {
                 val done = restored.items.filterValues { it.status == "DONE" }.keys
                 _ui.update {
                     it.copy(
@@ -97,7 +98,7 @@ class MainViewModel(
                 }
                 persistUiState()
             }
-            if (_ui.value.tracks.isNotEmpty()) refreshDownloaded()
+            if (_ui.value.tracks.isNotEmpty()) refreshDownloaded(preserveSelection = true)
         }
     }
 
@@ -109,9 +110,9 @@ class MainViewModel(
         // Canonical /watch?v= or /playlist?list= works for every accepted link shape.
         val url = normalizeYouTubeLink(_ui.value.url)
         if (url.isBlank()) return
-        if (_ui.value.loading) {
-            fetchJob?.cancel()
-        }
+        // A new fetch supersedes any fetch or folder scan still in flight.
+        fetchJob?.cancel()
+        refreshSeq++
 
         fetchJob =
             viewModelScope.launch {
@@ -144,6 +145,7 @@ class MainViewModel(
                     }
                     // A newer fetch/refresh supersedes this scan; never apply stale results.
                     val seq = ++refreshSeq
+                    val editVersion = selectionEditVersion
                     val downloaded =
                         withContext(Dispatchers.IO) {
                             runCatching {
@@ -156,17 +158,7 @@ class MainViewModel(
                             }.getOrDefault(emptySet())
                         }
                     if (seq != refreshSeq) return@launch
-                    _ui.update {
-                        it.copy(
-                            checkingDownloads = false,
-                            downloaded = downloaded,
-                            selected =
-                                it.tracks
-                                    .filter { track -> track.videoId !in downloaded }
-                                    .map { track -> track.videoId }
-                                    .toSet(),
-                        )
-                    }
+                    applyScanResult(downloaded, resetSelection = true, editVersion = editVersion)
 
                     // Remember this playlist (with the destination currently in use) so it can be
                     // reopened later from the library page.
@@ -184,10 +176,15 @@ class MainViewModel(
                             ),
                         )
                     }
+                    if (seq != refreshSeq) return@launch
                     _ui.update { it.copy(savedPlaylists = PlaylistLibrary.load(getApplication())) }
                     persistUiState()
 
-                    if (autoDownloadFirst > 0 && result.tracks.isNotEmpty() && !download.value.running) {
+                    val ui = _ui.value
+                    if (autoDownloadFirst > 0 &&
+                        result.tracks.isNotEmpty() &&
+                        canStartQueue(ui.loading, ui.checkingDownloads, download.value.running)
+                    ) {
                         val pending =
                             result.tracks
                                 .filter { it.videoId !in downloaded }
@@ -218,6 +215,10 @@ class MainViewModel(
 
     /** Opens a previously saved playlist, restoring its destination folder. */
     fun loadSavedPlaylist(saved: SavedPlaylist) {
+        // Changing destination mid-queue would split files across folders, and a
+        // load during a metadata fetch or folder scan would race with that work.
+        val state = _ui.value
+        if (!canEditPlaylist(state.loading, state.checkingDownloads, download.value.running)) return
         val app = getApplication<Application>()
         DownloadSettings.setDestination(app, saved.treeUri?.toUri(), saved.treeName)
         _ui.update { it.copy(url = saved.url) }
@@ -231,47 +232,56 @@ class MainViewModel(
     }
 
     /** Re-checks the current destination, e.g. after the folder was changed. */
-    fun refreshDownloaded(
-        preserveSelection: Boolean = false,
-        showChecking: Boolean = !preserveSelection,
-    ) {
+    fun refreshDownloaded(preserveSelection: Boolean = false) {
         val state = _ui.value
         if (state.playlistName == null) return
         val seq = ++refreshSeq
+        val editVersion = selectionEditVersion
         viewModelScope.launch {
-            if (showChecking) _ui.update { it.copy(checkingDownloads = true) }
+            // Any folder scan blocks conflicting actions until it finishes.
+            _ui.update { it.copy(checkingDownloads = true) }
             val downloaded =
                 withContext(Dispatchers.IO) {
                     runCatching {
                         DownloadHistory.existingVideoIds(getApplication(), state.downloadFolder, state.tracks, state.downloadMode)
                     }.getOrDefault(emptySet())
                 }
-            if (seq != refreshSeq) {
-                return@launch
-            }
-            _ui.update { current ->
-                val nextSelected =
-                    if (preserveSelection) {
-                        current.selected - downloaded
-                    } else {
-                        current.tracks
-                            .filter { track -> track.videoId !in downloaded }
-                            .map { track -> track.videoId }
-                            .toSet()
-                    }
-                current.copy(
-                    // This scan superseded any other one, so no scan is pending now.
-                    checkingDownloads = false,
-                    downloaded = downloaded,
-                    selected = nextSelected,
-                )
-            }
+            if (seq != refreshSeq) return@launch
+            applyScanResult(downloaded, resetSelection = !preserveSelection, editVersion = editVersion)
             persistUiState()
+        }
+    }
+
+    /**
+     * Applies a folder scan. If the user changed the selection while the scan was
+     * running, their edits win; otherwise the selection follows what is missing.
+     */
+    private fun applyScanResult(
+        downloaded: Set<String>,
+        resetSelection: Boolean,
+        editVersion: Long,
+    ) {
+        _ui.update { current ->
+            current.copy(
+                // This scan is the newest one (stale ones returned early).
+                checkingDownloads = false,
+                downloaded = downloaded,
+                selected =
+                    selectionAfterScan(
+                        selected = current.selected,
+                        trackIds = current.tracks.map { it.videoId }.toSet(),
+                        downloaded = downloaded,
+                        preserveSelection = !resetSelection,
+                        editedDuringScan = editVersion != selectionEditVersion,
+                    ),
+            )
         }
     }
 
     /** Lets the user rename the playlist/folder before downloading. */
     fun setPlaylistName(name: String) {
+        val current = _ui.value
+        if (current.loading || current.checkingDownloads || download.value.running) return
         val clean = name.trim().ifBlank { return }
         _ui.update { state ->
             state.copy(
@@ -298,6 +308,7 @@ class MainViewModel(
     fun toggle(videoId: String) {
         _ui.update { state ->
             if (videoId in state.downloaded) return@update state
+            selectionEditVersion++
             state.copy(
                 selected =
                     if (videoId in state.selected) {
@@ -316,6 +327,7 @@ class MainViewModel(
         select: Boolean,
     ) {
         _ui.update { state ->
+            selectionEditVersion++
             val targets = ids - state.downloaded
             state.copy(selected = if (select) state.selected + targets else state.selected - targets)
         }
@@ -346,8 +358,8 @@ class MainViewModel(
 
     /** Starts the download service; returns how many tracks were queued. */
     fun downloadSelected(): Int {
-        if (download.value.running || _ui.value.checkingDownloads) return 0
         val state = _ui.value
+        if (!canStartQueue(state.loading, state.checkingDownloads, download.value.running)) return 0
         val picked =
             state.tracks.filter {
                 it.videoId in state.selected && it.videoId !in state.downloaded
@@ -369,6 +381,10 @@ class MainViewModel(
     }
 
     fun resumeDownloads() {
+        val state = _ui.value
+        val downloadState = download.value
+        if (!downloadState.running) return
+        if (!canResumeDownload(state.loading, state.checkingDownloads, downloadState.paused)) return
         DownloadService.resume(getApplication())
     }
 
@@ -381,8 +397,8 @@ class MainViewModel(
     }
 
     fun retryFailed(): Int {
-        if (download.value.running) return 0
         val state = _ui.value
+        if (!canStartQueue(state.loading, state.checkingDownloads, download.value.running)) return 0
         val failedIds =
             download.value.items
                 .filterValues {
@@ -421,7 +437,7 @@ class MainViewModel(
             return
         }
         applySnapshot(json)
-        if (_ui.value.tracks.isNotEmpty()) refreshDownloaded()
+        if (_ui.value.tracks.isNotEmpty()) refreshDownloaded(preserveSelection = true)
     }
 
     private fun persistUiState() {

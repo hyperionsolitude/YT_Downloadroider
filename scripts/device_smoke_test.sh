@@ -337,6 +337,17 @@ elif cmd == 'tap_text_contains':
             c = center(n.attrib.get('bounds'))
             if c: print(f'{c[0]} {c[1]}'); sys.exit(0)
     sys.exit(1)
+elif cmd == 'is_enabled':
+    for n, parents in walk(root,[]):
+        if (n.attrib.get('text') or '') == arg:
+            target = n
+            for p in reversed(parents+[n]):
+                if p.attrib.get('clickable') == 'true':
+                    target = p
+                    break
+            print('yes' if target.attrib.get('enabled', 'true') == 'true' else 'no')
+            sys.exit(0)
+    print('missing')
 elif cmd == 'orientation':
     rot = root.attrib.get('rotation', '')
     if rot in ('1', '3'):
@@ -373,6 +384,26 @@ try_tap_text() {
   coords="$(py_ui "$ARTDIR/ui.xml" tap_text "$1" 2>/dev/null)" || return 1
   log "tap '$1' at $coords"
   ash "input tap $coords" >/dev/null
+}
+tap_text_when_enabled() {
+  local text="$1" timeout_s="${2:-20}" start now enabled coords
+  start="$(date +%s)"
+  while true; do
+    dump_ui
+    enabled="$(py_ui "$ARTDIR/ui.xml" is_enabled "$text" 2>/dev/null || echo missing)"
+    if [[ "$enabled" == "yes" ]]; then
+      coords="$(py_ui "$ARTDIR/ui.xml" tap_text "$text")" || return 1
+      log "tap '$text' at $coords"
+      ash "input tap $coords" >/dev/null
+      return 0
+    fi
+    now="$(date +%s)"
+    if [[ $((now - start)) -ge $timeout_s ]]; then
+      log "WARN: '$text' stayed disabled ($enabled)"
+      return 1
+    fi
+    sleep 1
+  done
 }
 tap_text_contains() {
   dump_ui
@@ -665,7 +696,7 @@ screenshot "video-mode"
 if has_text "Download 0 tracks"; then
   fail "Track already marked downloaded before smoke download (stale test artifact?)"
 fi
-tap_text "Download 1 track"
+tap_text_when_enabled "Download 1 track" 20 || tap_text "Download 1 track"
 if wait_for_text "Pause" 20; then
   screenshot "downloading"
   # Pause/resume/stop are timing-sensitive on fast networks; treat as best-effort but verify what we can.
@@ -673,9 +704,22 @@ if wait_for_text "Pause" 20; then
     if try_tap_text "Pause"; then
       if wait_for_text "Resume" 10; then
         screenshot "paused"
-        try_tap_text "Resume" || true
-        wait_for_text "Pause" 15 || true
-        screenshot "resumed"
+        # The pause triggers a folder recheck; Resume stays disabled until that
+        # check finishes, so retry until it is enabled (or the queue ends).
+        resumed=0
+        for _ in 1 2 3 4 5 6; do
+          if tap_text_when_enabled "Resume" 4; then
+            sleep 1
+            if has_text "Pause"; then resumed=1; break; fi
+            if ! has_text "Stop"; then break; fi
+          fi
+        done
+        if [[ "$resumed" == "1" ]]; then
+          screenshot "resumed"
+        else
+          wait_for_text "Pause" 5 || true
+          screenshot "resumed"
+        fi
       else
         log "WARN: pause tapped but Resume not observed (download may have finished)"
       fi
